@@ -3,7 +3,7 @@
 **English** | [Español](README.es.md)
 
 [![Support on Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/ParanoidAudio)
-
+[![Download Latest Release](https://img.shields.io/badge/Download-Latest%20Release-2EA44F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ParanoidAudio/reaper-collection/releases/tag/v1.0.0)
 A free, zero-dependency collection of **15 native REAPER tools** (11 stereo JSFX instruments/effects and 4 Lua ReaScripts) designed by **Julio Guzman (Paranoid Audio)**. Every tool features a scalable **bilingual (EN / ES)** graphical interface, factory presets, and full PDF user manuals in English and Spanish.
 
 ---

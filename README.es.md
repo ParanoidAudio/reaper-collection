@@ -3,6 +3,7 @@
 [English](README.md) | **Español**
 
 [![Apoyar en Ko-fi](https://img.shields.io/badge/Apoyar%20en-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/ParanoidAudio)
+[![Descarga la última versión](https://img.shields.io/badge/Download-Latest%20Release-2EA44F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ParanoidAudio/reaper-collection/releases/tag/v1.0.0)
 
 Colección gratuita y sin dependencias externas de **15 herramientas nativas para REAPER** (11 instrumentos/efectos JSFX estéreo y 4 ReaScripts en Lua) desarrolladas por **Julio Guzmán (Paranoid Audio)**. Cada herramienta incluye interfaz gráfica escalable **bilingüe (ES / EN)**, presets de fábrica y manuales completos en PDF en español e inglés.
 

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Julio Guzman. All rights reserved.
 // Licensed under GNU GPL v3 (or your chosen license)
-// Official repository: https://github.com/tu-usuario/tu-repositorio
+// Official repository: https://github.com/ParanoidAudio/reaper-collection
 desc:AUREA - Natural Voice Harmonizer
 // v3.2.2 | Amber Studio UI (ES/EN + Quick Manual) and preset revision; DSP from v3.1 | Original JSFX, inspired by the Vocal OLA approach in Tidal Layers.
 // Seven independent harmony streams and seven optional satellite doubles. No resampled fallback.
