@@ -1,0 +1,467 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:CONTOUR - Dynamics
+// v2.0 | Zero-latency Compressor, Expander, Transient Shaper & De-Esser JSFX
+tags: dynamics compressor gate transient de-esser
+options:maxmem=4000000
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:-20<-60,0,0.5>Threshold dB
+slider2:3<1,12,0.1>Ratio :1
+slider3:15<1,150,1>Attack ms
+slider4:140<10,1000,5>Release ms
+slider5:6<0,18,0.5>Knee dB
+slider6:0<-12,12,0.1>Makeup dB
+slider7:0<-100,100,1>Transient %
+slider8:-55<-90,-20,1>Gate threshold dB
+slider9:0<0,100,1>Gate amount %
+slider10:0<0,100,1>De-ess %
+slider11:5500<2500,10000,50>Ess frequency Hz
+slider12:80<20,500,5>Side HP Hz
+slider13:0<0,1,1>Auto makeup
+slider14:100<0,100,1>Mix %
+slider15:0<-24,6,0.1>Output dB
+
+@init
+ext_noinit=1;ext_tail_size=-1;slider_show(-1,0);
+NUMP=15;NUMPRE=18;
+preset=-1;undoValid=0;lastDown=0;active=0;meterIn=0;meterOut=0;meterWet=0;native=0;
+function clamp(v,lo,hi) (max(lo,min(hi,v)););
+function wrap(v,n) (v-floor(v/n)*n;);
+opt_db2ln=log(10)*0.05; opt_10_ln10=10/log(10);
+mixS=1;outS=1;lastSR=0;compDb=0;gateDb=0;essDb=0;transDb=0;levDb=-120;autoDb=0;
+
+// Memory layout
+pre=3000000;          // 18 * 15 = 270 floats
+def=3000400;          // 15 floats
+loMem=3000430;        // 15 floats
+hiMem=3000460;        // 15 floats
+stepMem=3000490;      // 15 floats
+ab=3000520;           // 15 floats
+ui_compare=3001200;   // 15 floats
+ui_rand=3001240;      // 6 floats
+ui_hist=3002000;      // 128 floats
+ui_page=0;ui_cv=0;ui_active=0;ui_last=0;ui_lastR=0;ui_lang=0;
+ui_hw=0;ui_tick=0;memset(ui_hist,0,128);
+
+// Parameter ranges & defaults (Mix=100% so every edit works immediately)
+// 1:Threshold 2:Ratio 3:Attack 4:Release 5:Knee 6:Makeup
+// 7:Transient 8:GateThr 9:GateAmt 10:DeEss 11:EssFreq 12:SideHP 13:AutoMakeup 14:Mix 15:Out
+def[0]=-20;  loMem[0]=-60;   hiMem[0]=0;     stepMem[0]=0.5;
+def[1]=3;    loMem[1]=1;     hiMem[1]=12;    stepMem[1]=0.1;
+def[2]=15;   loMem[2]=1;     hiMem[2]=150;   stepMem[2]=1;
+def[3]=140;  loMem[3]=10;    hiMem[3]=1000;  stepMem[3]=5;
+def[4]=6;    loMem[4]=0;     hiMem[4]=18;    stepMem[4]=0.5;
+def[5]=0;    loMem[5]=-12;   hiMem[5]=12;    stepMem[5]=0.1;
+def[6]=0;    loMem[6]=-100;  hiMem[6]=100;   stepMem[6]=1;
+def[7]=-55;  loMem[7]=-90;   hiMem[7]=-20;   stepMem[7]=1;
+def[8]=0;    loMem[8]=0;     hiMem[8]=100;   stepMem[8]=1;
+def[9]=0;    loMem[9]=0;     hiMem[9]=100;   stepMem[9]=1;
+def[10]=5500;loMem[10]=2500; hiMem[10]=10000;stepMem[10]=50;
+def[11]=80;  loMem[11]=20;   hiMem[11]=500;  stepMem[11]=5;
+def[12]=0;   loMem[12]=0;    hiMem[12]=1;    stepMem[12]=1;
+def[13]=100; loMem[13]=0;    hiMem[13]=100;  stepMem[13]=1;
+def[14]=0;   loMem[14]=-24;  hiMem[14]=6;    stepMem[14]=0.1;
+
+function setpre(idx,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15) local(b)(
+ b=pre+idx*15;
+ b[0]=p1;b[1]=p2;b[2]=p3;b[3]=p4;b[4]=p5;b[5]=p6;b[6]=p7;b[7]=p8;
+ b[8]=p9;b[9]=p10;b[10]=p11;b[11]=p12;b[12]=p13;b[13]=p14;b[14]=p15;
+);
+
+// 18 Distinct, Level-Balanced Factory Presets
+//       idx  Thr   Rat  Att  Rel  Knee Make  Trn  GThr GAmt DEss EssF  SHP  Auto Mix  Out
+setpre( 0, -22.0, 2.5,  15, 140,  6.0, 2.0,   0, -55,   0,  18, 5500,  80,  0, 100,  0.0); // Vocal Gentle
+setpre( 1, -26.0, 3.8,   8, 130,  6.0, 3.5,   0, -55,   0,  32, 5800,  90,  0, 100,  0.0); // Vocal Close
+setpre( 2, -25.0, 4.5,   4,  75,  4.0, 4.0,  15, -55,   0,  38, 6000, 100,  0, 100,  0.0); // Rap Control
+setpre( 3, -22.0, 2.2,  28, 250,  9.0, 1.5,   0, -55,   0,   0, 5500,  80,  0,  90,  0.0); // Choir Glue
+setpre( 4, -26.0, 2.2,  10, 140,  6.0, 2.0,   0, -52,  45,  20, 5500,  90,  0,  85,  0.0); // Soft Breath
+setpre( 5, -24.0, 4.0,  22, 160,  6.0, 3.0,   0, -55,   0,   0, 5500,  35,  0, 100,  0.0); // Bass Steady
+setpre( 6, -20.0, 2.8,  32, 180,  6.0, 2.0,   0, -55,   0,   0, 5500,  85,  0,  90,  0.0); // Guitar Smooth
+setpre( 7, -18.0, 3.5,  30, 120,  4.0, 2.0,  45, -55,   0,   0, 5500,  90,  0,  85,  0.0); // Drum Punch
+setpre( 8, -22.0, 1.0,  15, 140,  6.0, 0.0, -55, -55,   0,   0, 5500,  80,  0, 100,  0.0); // Transient Soft
+setpre( 9, -32.0, 9.0,   5,  80,  4.0, 7.0,   0, -55,   0,   0, 5500,  90,  0,  35,  0.0); // Parallel Crush
+setpre(10, -22.0, 1.0,  15, 140,  6.0, 0.0,   0, -55,   0,  65, 5800,  80,  0, 100,  0.0); // De-ess Only
+setpre(11, -22.0, 1.0,  15, 140,  6.0, 0.0,   0, -46,  75,   0, 5500,  80,  0, 100,  0.0); // Quiet Expander
+setpre(12, -24.0, 2.5,  20, 190,  9.0, 2.5,   0, -55,   0,  22, 5500,  85,  0, 100,  0.0); // Vocal Glue
+setpre(13, -20.0, 5.0,   4,  65,  3.0, 3.5,  25, -55,   0,  35, 6200, 100,  0, 100,  0.0); // Tight Rap
+setpre(14, -16.0, 1.8,  35, 240, 12.0, 1.0,   0, -55,   0,   0, 5500, 100,  0,  75,  0.0); // Warm Bus
+setpre(15, -26.0, 3.2,   8, 175,  6.0, 2.5, -25, -52,  35,  50, 5000,  80,  0,  85,  0.0); // Dark Control
+setpre(16, -22.0, 1.0,  15, 140,  6.0, 0.0,   0, -50,  40,   0, 5500,  80,  0, 100,  0.0); // Gentle Expander
+setpre(17, -28.0, 2.0,  85, 550, 15.0, 2.5,   0, -55,   0,   0, 5500,  80,  0, 100,  0.0); // Slow Pad Level
+
+// Controls nudged by VARY: Threshold, Ratio, Attack, Release, Knee, Makeup
+ui_rand[0]=1;ui_rand[1]=2;ui_rand[2]=3;ui_rand[3]=4;ui_rand[4]=5;ui_rand[5]=6;
+
+function snapshot() local(i)(i=0;loop(NUMP,ab[i]=slider(i+1);i+=1;);abPreset=preset;undoValid=1;);
+function swapab() local(i,t)(undoValid?(i=0;loop(NUMP,t=slider(i+1);slider(i+1)=ab[i];ab[i]=t;i+=1;);t=preset;preset=abPreset;abPreset=t;sliderchange(-1);););
+function loadpreset(k) local(i)(snapshot();i=0;loop(NUMP,slider(i+1)=k<0?def[i]:pre[k*NUMP+i];i+=1;);preset=k;sliderchange(-1););
+
+@serialize
+file_var(0,preset);file_var(0,undoValid);file_var(0,abPreset);file_mem(0,ab,NUMP);file_var(0,ui_lang);
+
+@block
+sr=max(8000,srate);
+lastSR!=sr?(
+ hpL=hpR=essL=essR=powEnv=fastEnv=slowEnv=essPow=fullPow=0;
+ compDb=gateDb=essDb=transDb=0;levDb=-120;lastSR=sr;
+);
+att=1-exp(-1/(sr*slider3*.001));
+rel=1-exp(-1/(sr*slider4*.001));
+gateAtt=1-exp(-1/(sr*.003));
+gateRel=1-exp(-1/(sr*max(.060,slider4*.00075)));
+rmsa=1-exp(-1/(sr*.012));
+fastA=1-exp(-1/(sr*.0015));
+slowA=1-exp(-1/(sr*.045));
+trSlew=1-exp(-1/(sr*.002));
+sideA=1-exp(-2*$pi*min(slider12,sr*.40)/sr);
+essA=1-exp(-2*$pi*min(slider11,sr*.40)/sr);
+essAtt=1-exp(-1/(sr*.003));
+essRel=1-exp(-1/(sr*.070));
+gainSlew=1-exp(-1/(sr*.012));
+meterA=1-exp(-1/(sr*.22)); opt_mDec=1-meterA;
+
+opt_thr=slider1; opt_knee=slider5; opt_kneeH=opt_knee*0.5; opt_invKnee2=1/(2*max(.001,opt_knee));
+opt_slope=1-1/slider2;
+autoDb=slider13>=.5 ? clamp((-opt_thr-14)*opt_slope*0.5,0,12) : 0;
+opt_makeup=slider6+autoDb;
+opt_transAmt=slider7*.01;
+opt_gateThr=slider8; opt_gateAmt=slider9*.01;
+opt_essAmt=slider10*.01;
+opt_mixT=slider14*.01; opt_outT=exp(slider15*opt_db2ln);
+opt_uiStep=max(1,floor(sr*.02));
+
+@sample
+inL=spl0; inR=spl1;
+
+// Sidechain high-pass detector
+hpL+=(inL-hpL)*sideA; hpR+=(inR-hpR)*sideA;
+scL=inL-hpL; scR=inR-hpR;
+power=max(scL*scL,scR*scR);
+powEnv+=(power-powEnv)*rmsa;
+levDb=opt_10_ln10*log(max(0.000000000001,powEnv));
+
+// Soft-knee RMS Compressor
+over=levDb-opt_thr;
+over<=-opt_kneeH ? (req=0;) : over>=opt_kneeH ? (req=-opt_slope*over;) : (opt_ko=over+opt_kneeH; req=-opt_slope*opt_ko*opt_ko*opt_invKnee2;);
+compDb+=(req-compDb)*(req<compDb?att:rel);
+
+// Independent Soft Expander / Gate (fast 3 ms open, smooth release)
+opt_gateAmt>0 || gateDb<-0.00001 ? (
+ gateReq=-opt_gateAmt*min(24,max(0,opt_gateThr-levDb));
+ gateDb+=(gateReq-gateDb)*(gateReq>gateDb?gateAtt:gateRel);
+) : (gateDb=0;);
+
+// Dual-Envelope Transient Shaper (+/-12 dB range)
+fastEnv+=(power-fastEnv)*fastA;
+slowEnv+=(power-slowEnv)*slowA;
+opt_transAmt!=0 || abs(transDb)>0.00001 ? (
+ opt_transAmt!=0 && fastEnv>0.00000001 ? (
+  ratioDb=opt_10_ln10*log(max(0.000000000001,fastEnv)/max(0.000000000001,slowEnv));
+  trReq=clamp(max(0,ratioDb)*opt_transAmt*1.25,-12,12);
+ ) : (trReq=0;);
+ transDb+=(trReq-transDb)*trSlew;
+) : (transDb=0;);
+
+opt_totDb=compDb+gateDb+transDb+opt_makeup;
+g=opt_totDb==0 ? 1 : exp(opt_totDb*opt_db2ln);
+
+// Relative Split-Band De-Esser (noise-floor guarded: never triggers in silence)
+opt_essAmt>0 || essDb<-0.00001 ? (
+ essL+=(inL-essL)*essA; essR+=(inR-essR)*essA;
+ hiL=inL-essL; hiR=inR-essR;
+ essPow+=(max(hiL*hiL,hiR*hiR)-essPow)*fastA;
+ fullPow+=(max(inL*inL,inR*inR)-fullPow)*fastA;
+ opt_essAmt>0 && fullPow>0.0000001 ? (
+  essReq=-opt_essAmt*clamp((opt_10_ln10*log(max(0.000000000001,essPow)/max(0.000000000001,fullPow))+18)*.8,0,12);
+ ) : (essReq=0;);
+ essDb+=(essReq-essDb)*(essReq<essDb?essAtt:essRel);
+ eg=exp(essDb*opt_db2ln);
+ wetL=(essL+hiL*eg)*g; wetR=(essR+hiR*eg)*g;
+) : (
+ essDb=0; essL=inL; essR=inR;
+ wetL=inL*g; wetR=inR*g;
+);
+
+mixS+=(opt_mixT-mixS)*gainSlew; outS+=(opt_outT-outS)*gainSlew;
+spl0=((1-mixS)*inL+mixS*wetL)*outS;
+spl1=((1-mixS)*inR+mixS*wetR)*outS;
+
+meterIn=max(max(abs(inL),abs(inR)),meterIn*opt_mDec);
+meterWet=max(max(abs(wetL),abs(wetR)),meterWet*opt_mDec);
+meterOut=max(max(abs(spl0),abs(spl1)),meterOut*opt_mDec);
+
+// Decimated compressor gain history (about 2.56 seconds)
+ui_tick+=1;ui_tick>=opt_uiStep?(ui_tick=0;ui_hist[ui_hw]=compDb;ui_hw=(ui_hw+1)&127;);
+
+@gfx 1000 700
+function pname(k) (
+ ui_lang ? (
+  k==1?"Umbral":k==2?"Ratio":k==3?"Ataque":k==4?"Relajacion":k==5?"Codo (Knee)":k==6?"Compensacion":
+  k==7?"Transientes":k==8?"Umbral puerta":k==9?"Puerta":k==10?"De-ess":k==11?"Frec. sibil.":k==12?"HP detector":
+  k==13?"Auto gan.":k==14?"Mezcla":k==15?"Salida":"";
+ ) : (
+  k==1?"Threshold":k==2?"Ratio":k==3?"Attack":k==4?"Release":k==5?"Knee":k==6?"Makeup":
+  k==7?"Transient":k==8?"Gate threshold":k==9?"Gate amount":k==10?"De-ess":k==11?"Ess frequency":k==12?"Side HP":
+  k==13?"Auto makeup":k==14?"Mix":k==15?"Output":"";
+ );
+);
+function unit(k) (k==1?"dB":k==2?":1":k==3?"ms":k==4?"ms":k==5?"dB":k==6?"dB":k==7?"%":k==8?"dB":k==9?"%":k==10?"%":k==11?"Hz":k==12?"Hz":k==13?"":k==14?"%":k==15?"dB":"";);
+function hintstr(k) (
+ ui_lang ? (
+  k==1?"Umbral de compresion RMS. Tambien puedes arrastrarlo en la curva superior.":
+  k==2?"Relacion de compresion (1:1 = bypass, 12:1 = limite firme).":
+  k==3?"Tiempo de ataque del compresor (1-150 ms).":
+  k==4?"Tiempo de recuperacion del compresor (10-1000 ms).":
+  k==5?"Suaviza la transicion al cruzar el umbral (0 dB = codo duro).":
+  k==6?"Ganancia manual de compensacion (+/-12 dB).":
+  k==7?"Realza (+) o suaviza (-) los ataques de transientes (hasta +/-12 dB).":
+  k==8?"Umbral por debajo del cual actua el expansor/puerta.":
+  k==9?"Profundidad del expansor suave (hasta -24 dB, apertura rapida de 3 ms).":
+  k==10?"Reduce sibilancias por encima de la frecuencia elegida (no actua en silencio).":
+  k==11?"Frecuencia de corte del de-esser (2.5 kHz - 10 kHz).":
+  k==12?"Filtro pasa-altos del detector para evitar bombeo por graves.":
+  k==13?"Compensa automaticamente la perdida de nivel segun Umbral y Ratio.":
+  k==14?"Mezcla Dry/Wet (100% de fabrica; ideal para compresion paralela).":
+  k==15?"Ganancia final de salida. Vigila el medidor OUT.":
+  k==99?"Curva interactiva: arrastra horizontalmente para mover Umbral; clic derecho resetea.":
+  "Arrastra para editar; Ctrl = fino; clic derecho = reset.";
+ ) : (
+  k==1?"RMS compression threshold. You can also drag horizontally directly on the curve.":
+  k==2?"Compression ratio (1:1 = off, 12:1 = firm limiting).":
+  k==3?"Compressor attack time (1-150 ms).":
+  k==4?"Compressor release time (10-1000 ms).":
+  k==5?"Softens compression onset around threshold (0 dB = hard knee).":
+  k==6?"Manual makeup gain (+/-12 dB).":
+  k==7?"Enhances (+) or softens (-) transient attacks (up to +/-12 dB).":
+  k==8?"Level below which the soft expander/gate begins attenuating.":
+  k==9?"Expander depth (up to -24 dB, fast 3 ms open so attacks stay clean).":
+  k==10?"Reduces sibilance above Ess frequency (silence-guarded so idle air stays clean).":
+  k==11?"Crossover frequency for the split-band de-esser (2.5 kHz - 10 kHz).":
+  k==12?"Detector sidechain high-pass to prevent sub-bass pumping.":
+  k==13?"Automatically estimates makeup gain from Threshold and Ratio.":
+  k==14?"Dry/Wet blend (100% by default; dial down for parallel compression).":
+  k==15?"Final output trim. Watch the OUT peak meter.":
+  k==99?"Interactive curve: drag horizontally to adjust Threshold; right-click resets.":
+  "Drag to edit; Ctrl = fine; right-click = reset.";
+ );
+);
+function ptitle(k) (
+ k==0?"Vocal Gentle":k==1?"Vocal Close":k==2?"Rap Control":k==3?"Choir Glue":
+ k==4?"Soft Breath":k==5?"Bass Steady":k==6?"Guitar Smooth":k==7?"Drum Punch":
+ k==8?"Transient Soft":k==9?"Parallel Crush":k==10?"De-ess Only":k==11?"Quiet Expander":
+ k==12?"Vocal Glue":k==13?"Tight Rap":k==14?"Warm Bus":k==15?"Dark Control":
+ k==16?"Gentle Expander":k==17?"Slow Pad Level":(ui_lang?"Personalizado / Neutro":"Custom / Neutral");
+);
+function ui_discrete(k) (k==13;);
+function ui_choices(k) (ui_lang?(k==13?"Manual|Auto":""):(k==13?"Manual|Auto":""););
+function ui_value(k) local(v)(
+ v=slider(k);
+ k==13?(ui_lang?(v<.5?"Manual":"Auto"):(v<.5?"Manual":"Auto");):
+ (stepMem[k-1]<1?sprintf(#ui_val,"%.1f %s",v,unit(k)):sprintf(#ui_val,"%.0f %s",v,unit(k));#ui_val;);
+);
+function ui_ac(a)(gfx_set(0.93,0.65,0.39,a););
+
+function ui_col(r,g,b,a)(gfx_set(r,g,b,a););
+function ui_box(x,y,w,h)(gfx_rect(ui_ox+x*ui_s,ui_oy+y*ui_s,w*ui_s,h*ui_s););
+function ui_line(x,y,x2,y2)(gfx_line(ui_ox+x*ui_s,ui_oy+y*ui_s,ui_ox+x2*ui_s,ui_oy+y2*ui_s,1););
+function ui_dot(x,y,r,f)(gfx_circle(ui_ox+x*ui_s,ui_oy+y*ui_s,max(.5,r*ui_s),f,1););
+function ui_txt(x,y,str,sz)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_center(x,y,str,sz) local(tw,th)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_measurestr(str,tw,th);gfx_x=ui_ox+x*ui_s-tw*.5;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_hit(x,y,w,h)(ui_mx>=x&&ui_mx<x+w&&ui_my>=y&&ui_my<y+h;);
+function ui_button(x,y,w,h,str,sel) local(over)(over=ui_hit(x,y,w,h);ui_col(.13+over*.05,.15+over*.05,.19+over*.05,1);ui_box(x,y,w,h);sel?(ui_ac(.22);ui_box(x,y,w,h);ui_ac(1);ui_box(x,y+h-2,w,2););ui_ac(sel?1:.85);ui_center(x+w*.5,y+(h-15)*.5,str,13);ui_click&&over;);
+function ui_change(k,v) local(lo,hi,st,q)(lo=loMem[k-1];hi=hiMem[k-1];st=stepMem[k-1];q=clamp(lo+floor((v-lo)/st+.5)*st,lo,hi);abs(q-slider(k))>.00000001?(slider(k)=q;sliderchange(2^(k-1));slider_automate(2^(k-1));preset=-1;););
+function ui_end(k)(slider_automate(2^(k-1),1););
+function ui_once(k,v)(snapshot();ui_change(k,v);ui_end(k););
+function ui_adjust(k,x,y,w,h) local(over,v,lo,hi)(over=ui_hit(x,y,w,h);lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);over?ui_hover=k;ui_click&&over?(snapshot();ui_active=k;ui_y0=ui_my;ui_v0=v;);ui_down&&ui_active==k?ui_change(k,ui_v0+(ui_y0-ui_my)*(hi-lo)/((mouse_cap&4)?850:170));ui_rclick&&over?ui_once(k,def[k-1]);over&&mouse_wheel!=0?(ui_once(k,v+(mouse_wheel>0?1:-1)*stepMem[k-1]*((mouse_cap&4)?1:max(1,floor((hi-lo)/stepMem[k-1]/80))));mouse_wheel=0;););
+function ui_knob(k,x,y,w,h) local(v,z,theta,j,ang,cx,cy,r,over)(
+ over=ui_hit(x,y,w,h);v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);cx=x+w*.5;cy=y+68;r=34;
+ ui_col(.11,.13,.17,1);ui_box(x,y,w,h);over?(ui_ac(.12);ui_box(x,y,w,h););ui_col(.79,.81,.85,1);ui_center(cx,y+10,pname(k),14);
+ ui_col(.20,.23,.29,1);j=0;loop(42,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_ac(.95);j=0;loop(floor(z*41)+1,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_col(.075,.09,.12,1);ui_dot(cx,cy,r,1);ui_col(.24,.27,.32,1);ui_dot(cx,cy,r,0);theta=-2.35+z*4.7;ui_ac(1);ui_line(cx+sin(theta)*17,cy-cos(theta)*17,cx+sin(theta)*29,cy-cos(theta)*29);ui_dot(cx+sin(theta)*29,cy-cos(theta)*29,2,1);
+ ui_ac(1);ui_center(cx,y+115,ui_value(k),15);ui_adjust(k,x,y,w,h);
+);
+function ui_choice(k,x,y,w,h) local(over,sel,n,v)(
+ over=ui_hit(x,y,w,h);over?ui_hover=k;ui_col(.11,.13,.17,1);ui_box(x,y,w,h);ui_col(.79,.81,.85,1);ui_center(x+w*.5,y+10,pname(k),14);v=slider(k);n=hiMem[k-1]-loMem[k-1]+1;
+ n==2?(ui_button(x+10,y+39,w-20,56,ui_value(k),v>=.5)?ui_once(k,v>=.5?0:1);):(
+ ui_button(x+10,y+39,w-20,56,ui_value(k),1)?(gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+(y+97)*ui_s;sel=gfx_showmenu(ui_choices(k));sel>0?ui_once(k,loMem[k-1]+sel-1);););
+ ui_col(.54,.59,.66,1);ui_center(x+w*.5,y+109,ui_lang?(n==2?"Click para alternar":"Click para elegir"):(n==2?"Click to toggle":"Click to choose"),11);ui_rclick&&over?ui_once(k,def[k-1]);
+);
+function ui_control(k,x,y,w,h)(ui_discrete(k)?ui_choice(k,x,y,w,h):ui_knob(k,x,y,w,h););
+function ui_meter(x,y,w,label,v) local(db,t)(db=20*log(max(.000000001,v))/log(10);t=clamp((db+60)/60,0,1);ui_col(.65,.69,.75,1);ui_txt(x,y,label,12);sprintf(#ui_m,"%.1f dB",db);ui_txt(x+w-72,y,#ui_m,12);ui_col(.18,.21,.26,1);ui_box(x,y+19,w,8);db>0?ui_col(1,.32,.24,1):ui_ac(.95);ui_box(x,y+19,w*t,8););
+function ui_fader(k,x,y,w) local(v,z,over,warn)(
+ v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);over=ui_hit(x,y,w,39);over?ui_hover=k;
+ warn=(k==14&&v<5);
+ warn?ui_col(1,.68,.25,1):ui_col(.73,.76,.81,1);ui_txt(x,y,warn?(ui_lang?"Mezcla (DRY)":"Mix (DRY)"):pname(k),12);
+ warn?ui_col(1,.68,.25,1):ui_ac(1);ui_txt(x+w-68,y,ui_value(k),12);
+ ui_col(.18,.21,.26,1);ui_box(x,y+20,w,9);warn?ui_col(1,.68,.25,.9):ui_ac(.85);ui_box(x,y+20,w*z,9);
+ ui_click&&over?(snapshot();ui_active=k;);ui_down&&ui_active==k?ui_change(k,loMem[k-1]+clamp((ui_mx-x)/w,0,1)*(hiMem[k-1]-loMem[k-1]));ui_rclick&&over?ui_once(k,def[k-1]);
+);
+function ui_store() local(i)(i=0;loop(NUMP,ui_compare[i]=slider(i+1);i+=1;);ui_cp=preset;ui_cv=1;);
+function ui_swap() local(i,t)(ui_cv?(snapshot();i=0;loop(NUMP,t=slider(i+1);slider(i+1)=ui_compare[i];ui_compare[i]=t;i+=1;);t=preset;preset=ui_cp;ui_cp=t;sliderchange(-1);):ui_store(););
+function ui_random() local(i,k,lo,hi,v)(snapshot();i=0;loop(6,k=ui_rand[i];lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);v=clamp(v+(rand(1)-.5)*.18*(hi-lo),lo,hi);ui_change(k,v);ui_end(k);i+=1;);sliderchange(-1););
+function ui_grid(x,y,w,h) local(j)(ui_col(.07,.09,.12,1);ui_box(x,y,w,h);ui_col(.20,.24,.30,.65);j=1;loop(7,ui_line(x+j*w/8,y,x+j*w/8,y+h);j+=1;);j=1;loop(4,ui_line(x,y+j*h/5,x+w,y+j*h/5);j+=1;););
+
+function ui_transfer(v) local(o,k,s)(
+ o=v-slider1; k=slider5; s=1-1/slider2;
+ v+slider6+autoDb+(o<=-k*.5?0:o>=k*.5?-s*o:-s*(o+k*.5)^2/(2*max(.001,k)));
+);
+
+function ui_visual() local(j,v,x,y,px,py,db,gr,bx,over)(
+ // Interactive Transfer Curve (drag horizontally for Threshold)
+ ui_grid(64,159,610,244);
+ ui_col(.50,.55,.63,.7); ui_line(64,403,674,159);
+ j=0;loop(7,v=-60+j*10;sprintf(#ui_g,"%.0f",v);ui_center(64+j*610/6,405,#ui_g,10);ui_txt(31,396-j*244/6,#ui_g,10);j+=1;);
+
+ // Threshold vertical guide + label
+ bx=64+clamp((slider1+60)/60,0,1)*610;
+ ui_ac(.35); ui_line(bx,159,bx,403);
+ sprintf(#ui_th,"%.1f dB",slider1);
+ ui_ac(.85); ui_txt(clamp(bx+5,68,615),164,#ui_th,11);
+
+ // Transfer curve line
+ j=0;loop(121,
+  v=-60+j*.5; x=64+j*610/120;
+  y=403-clamp((ui_transfer(v)+60)/60,0,1)*244;
+  ui_ac(1); j>0?ui_line(px,py,x,y);
+  px=x; py=y; j+=1;
+ );
+
+ // Live input dot on transfer curve
+ db=clamp(levDb,-60,0);
+ ui_col(.95,.88,.76,1);
+ ui_dot(64+(db+60)/60*610,403-clamp((ui_transfer(db)+60)/60,0,1)*244,5,1);
+
+ // Direct Threshold drag on the curve
+ over=ui_hit(64,159,610,244); over?ui_hover=99;
+ ui_click&&over?(snapshot();ui_active=99;);
+ ui_down&&ui_active==99?ui_change(1,clamp((ui_mx-64)/610,0,1)*60-60);
+ ui_rclick&&over?ui_once(1,def[0]);
+
+ // Right panel: Live GR + 1-click Auto Makeup toggle
+ ui_col(.64,.69,.76,1); ui_txt(702,159,ui_lang?"REDUCCION (GR)":"GAIN REDUCTION",12);
+ sprintf(#ui_am,ui_lang?(slider13>=.5?"AUTO +%.1f":"AUTO GAN."):(slider13>=.5?"AUTO +%.1f":"AUTO MAKEUP"),autoDb);
+ ui_button(842,152,118,26,#ui_am,slider13>=.5)?ui_once(13,slider13>=.5?0:1);
+
+ ui_ac(1); sprintf(#ui_g,"%.1f dB",compDb); ui_txt(702,182,#ui_g,30);
+ ui_col(.19,.22,.27,1); ui_box(702,221,258,10);
+ ui_ac(1); ui_box(702,221,258*clamp(-compDb/24,0,1),10);
+
+ // 3-column live auxiliary readouts: GATE | TRANS | DE-ESS
+ ui_col(.64,.69,.76,1);
+ ui_txt(702,246,ui_lang?"PUERTA":"GATE",11);
+ ui_txt(788,246,"TRANS",11);
+ ui_txt(878,246,"DE-ESS",11);
+ ui_ac(1);
+ sprintf(#ui_g,"%.1f",gateDb); ui_txt(702,263,#ui_g,18);
+ sprintf(#ui_g,"%+.1f",transDb); ui_txt(788,263,#ui_g,18);
+ sprintf(#ui_g,"%.1f",essDb); ui_txt(878,263,#ui_g,18);
+
+ // 2.5 s GR History graph
+ ui_col(.64,.69,.76,1); ui_txt(702,300,ui_lang?"HISTORIAL GR / 2.5 s":"GR HISTORY / 2.5 s",12);
+ ui_grid(702,320,258,83);
+ j=0;loop(128,
+  gr=ui_hist[(ui_hw+j)%128];
+  x=702+j*258/127; y=322+clamp(-gr/24,0,1)*78;
+  ui_ac(.9); j>0?ui_line(px,py,x,y);
+  px=x; py=y; j+=1;
+ );
+);
+
+ui_s=max(.001,min(gfx_w/1000,gfx_h/700));ui_ox=(gfx_w-1000*ui_s)*.5;ui_oy=(gfx_h-700*ui_s)*.5;
+ui_mx=(mouse_x-ui_ox)/ui_s;ui_my=(mouse_y-ui_oy)/ui_s;ui_down=(mouse_cap&1)!=0;ui_rd=(mouse_cap&2)!=0;ui_click=ui_down&&!ui_last;ui_rclick=ui_rd&&!ui_lastR;ui_hover=0;
+!ui_down&&ui_active>0?(ui_active==99?ui_end(1):ui_end(ui_active);ui_active=0;);
+
+ui_col(.045,.055,.075,1);gfx_rect(0,0,gfx_w,gfx_h);
+ui_ac(1);ui_txt(20,14,"CONTOUR",33);
+ui_col(.58,.63,.71,1);ui_txt(22,52,ui_lang?"DINAMICA INTEGRAL / v2.0 | ParanoidAudio":"DYNAMICS PROCESSOR / v2.0 | ParanoidAudio",12);
+
+ui_button(305,20,34,38,"<",0)?loadpreset(preset<0?NUMPRE-1:wrap(preset-1,NUMPRE));
+ui_button(343,20,240,38,ptitle(preset),0)?(
+ gfx_x=ui_ox+343*ui_s;gfx_y=ui_oy+59*ui_s;
+ ui_pick=gfx_showmenu("Vocal Gentle|Vocal Close|Rap Control|Choir Glue|Soft Breath|Bass Steady|Guitar Smooth|Drum Punch|Transient Soft|Parallel Crush|De-ess Only|Quiet Expander|Vocal Glue|Tight Rap|Warm Bus|Dark Control|Gentle Expander|Slow Pad Level");
+ ui_pick>0&&ui_pick<=NUMPRE?loadpreset(ui_pick-1);
+);
+ui_button(587,20,34,38,">",0)?loadpreset(preset<0?0:wrap(preset+1,NUMPRE));
+ui_button(631,20,67,38,ui_lang?"FIJAR A":"STORE A",ui_cv)?ui_store();
+ui_button(702,20,52,38,"A/B",ui_cv)?ui_swap();
+ui_button(758,20,60,38,ui_lang?"VOLVER":"UNDO",undoValid)?swapab();
+ui_button(822,20,76,38,ui_lang?"VARIAR":"VARY",0)?ui_random();
+ui_button(902,20,78,38,"INIT",0)?loadpreset(-1);
+
+ui_button(20,83,194,34,ui_lang?"COMPRESOR":"COMPRESS",ui_page==0)?ui_page=0;
+ui_button(221,83,194,34,ui_lang?"PUERTA / FORMA":"GATE / SHAPE",ui_page==1)?ui_page=1;
+ui_button(422,83,194,34,"MONITOR",ui_page==2)?ui_page=2;
+ui_button(623,83,142,34,ui_lang?(native?"OCULTAR PAR.":"PAR. HOST"):(native?"HIDE PARAMS":"HOST PARAMS"),native)?(native=!native;slider_show(-1,native););
+ui_button(772,83,116,34,ui_lang?"? AYUDA":"? HELP",ui_page==3)?ui_page=3;
+ui_button(895,83,41,34,"EN",ui_lang==0)?ui_lang=0;
+ui_button(939,83,41,34,"ES",ui_lang==1)?ui_lang=1;
+
+ui_col(.095,.115,.15,1);ui_box(20,127,960,295);
+ui_ac(1);ui_txt(38,136,ui_page==3?(ui_lang?"GUIA RAPIDA Y ATAJOS":"QUICK GUIDE & SHORTCUTS"):(ui_lang?"CURVA DE COMPRESION EN VIVO":"LIVE COMPRESSION CURVE"),13);
+ui_page==3?(
+ ui_col(.79,.82,.87,1);
+ ui_lang ? (
+  ui_txt(42,169,"Arrastra verticalmente los knobs. Ctrl = ajuste fino; rueda = pasos.",18);
+  ui_txt(42,203,"Arrastra horizontalmente sobre la curva para mover el Umbral (derecho = reset).",16);
+  ui_txt(42,235,"AUTO GAN. compensa el volumen automaticamente segun Umbral y Ratio.",16);
+  ui_txt(42,267,"PUERTA / FORMA incluye Transientes (+/-100%), Expansor rapido y De-Esser.",16);
+  ui_txt(42,299,"FIJAR A / A/B compara dos estados; VOLVER deshace; INIT deja Mezcla al 100%.",16);
+  ui_txt(42,331,"Baja Mezcla (abajo) para compresion paralela estilo New York al instante.",16);
+  ui_txt(42,363,"Todos los procesos operan con latencia cero (0 muestras PDC).",16);
+ ) : (
+  ui_txt(42,169,"Drag knobs vertically. Hold Ctrl for fine control; scroll wheel steps.",18);
+  ui_txt(42,203,"Drag horizontally on the curve to move Threshold (right-click resets).",16);
+  ui_txt(42,235,"AUTO MAKEUP estimates gain compensation automatically from Threshold & Ratio.",16);
+  ui_txt(42,267,"GATE / SHAPE houses Transient (+/-100%), fast-open Expander, and De-Esser.",16);
+  ui_txt(42,299,"STORE A / A/B compares two states; UNDO reverts; INIT sets Mix to 100%.",16);
+  ui_txt(42,331,"Pull down Mix (bottom bar) for instant parallel compression.",16);
+  ui_txt(42,363,"All dynamics stages run at zero latency (0 samples PDC).",16);
+ );
+):ui_visual();
+
+ui_page==0?(
+ ui_control(1,20,432,152,140);
+ ui_control(2,180,432,152,140);
+ ui_control(3,340,432,152,140);
+ ui_control(4,500,432,152,140);
+ ui_control(5,660,432,152,140);
+ ui_control(6,820,432,152,140);
+):ui_page==1?(
+ ui_control(7,20,432,152,140);
+ ui_control(8,180,432,152,140);
+ ui_control(9,340,432,152,140);
+ ui_control(10,500,432,152,140);
+ ui_control(11,660,432,152,140);
+ ui_control(12,820,432,152,140);
+):ui_page==2?(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,445,ui_lang?"FLUJO DE SENAL":"SIGNAL FLOW",14);
+ ui_meter(38,477,280,ui_lang?"ENTRADA":"INPUT",meterIn);
+ ui_meter(360,477,280,ui_lang?"PROCESADA":"WET",meterWet);
+ ui_meter(682,477,280,ui_lang?"SALIDA":"OUTPUT",meterOut);
+ ui_col(.65,.69,.75,1);
+ sprintf(#ui_stat,ui_lang?"Frecuencia: %.0f Hz  |  Tempo: %.1f BPM  |  Latencia: 0 muestras  |  Medidores de pico":"Sample rate: %.0f Hz  |  Tempo: %.1f BPM  |  Latency: 0 samples  |  Peak meters",srate,tempo);
+ ui_txt(38,535,#ui_stat,14);
+):(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,448,ui_lang?"USO RAPIDO":"QUICK START",16);
+ ui_col(.75,.79,.83,1);
+ ui_txt(38,482,ui_lang?"1. Ajusta Umbral y Ratio.  2. Activa AUTO GAN. o Makeup.  3. Afina en Puerta / Forma.":"1. Dial Threshold & Ratio.  2. Engage AUTO MAKEUP or Makeup.  3. Refine in Gate / Shape.",16);
+ ui_txt(38,516,ui_lang?"Mezcla arranca al 100% y siempre esta visible abajo junto a Salida.":"Mix starts at 100% and stays visible below alongside Output.",16);
+);
+
+ui_col(.095,.115,.15,1);ui_box(20,585,960,65);
+ui_meter(34,601,170,"IN",meterIn);
+ui_meter(221,601,170,"WET",meterWet);
+ui_meter(408,601,170,"OUT",meterOut);
+ui_fader(14,601,601,175);
+ui_fader(15,791,601,175);
+
+ui_col(.095,.115,.15,1);ui_box(20,658,960,29);
+ui_ac(.9);ui_txt(30,665,ui_hover>0?hintstr(ui_hover):(ui_lang?"Arrastra knobs o la curva | Ctrl: fino | Clic derecho: reset | EN/ES arriba":"Drag knobs or curve | Ctrl: fine | Right-click: reset | EN/ES top right"),12);
+ui_last=ui_down;ui_lastR=ui_rd;

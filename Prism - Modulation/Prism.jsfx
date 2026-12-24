@@ -1,0 +1,575 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:PRISM - Modulation Studio (v2.7)
+tags: modulation studio stereo chorus flanger
+options:maxmem=4000000
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:18<1,45,0.1>Base delay ms
+slider2:3<0.05,15,0.05>Depth ms
+slider3:0.35<0.05,8,0.05>Rate Hz
+slider4:2<1,4,1>Voices
+slider5:120<0,180,1>Phase spread deg
+slider6:0<-80,80,1>Feedback %
+slider7:90<20,1500,5>High pass Hz
+slider8:11000<500,18000,50>Low pass Hz
+slider9:100<0,200,1>Width %
+slider10:120<0,400,5>Mono bass Hz
+slider11:0<0,2,1{Sine,Triangle,Organic}>LFO shape
+slider12:15<0,100,1>Warmth %
+slider13:40<0,100,1>Mix %
+slider14:0<-24,6,0.1>Output dB
+
+@init
+ext_noinit=1;ext_tail_size=-1;slider_show(-1,0);
+preset=-1;undoValid=0;abPreset=-1;
+meterIn=0;meterOut=0;meterWet=0;native=0;
+
+function clamp(v,lo,hi) (max(lo,min(hi,v)););
+function wrap(v,n) (v-floor(v/n)*n;);
+
+prism_db2ln=log(10)*0.05;
+bufL=0;bufR=65536;prism_write=0;phase=0;
+mixS=clamp(slider13*0.01,0,1);
+outS=exp(slider14*prism_db2ln);
+prism_lastSR=0;delayS=0;depS=0;
+lpL=0;lpR=0;hpL=0;hpR=0;sideLo1=0;sideLo2=0;
+prism_bad=0;prism_samples=0;prism_wetProbe=0;
+
+// Safe default DSP coefficients before first @block
+prism_sr=srate>0 ? srate : 48000;
+base=slider1*0.001*prism_sr;
+dep=min(slider2*0.001*prism_sr,max(0,base-4));
+delayS=base;depS=dep;
+slew=1-exp(-1/(prism_sr*0.035));
+gainSlew=1-exp(-1/(prism_sr*0.012));
+lpa=1-exp(-2*$pi*min(slider8,prism_sr*0.45)/prism_sr);
+hpa=1-exp(-2*$pi*min(slider7,prism_sr*0.40)/prism_sr);
+bassa=1-exp(-2*$pi*max(1,slider10)/prism_sr);
+meterA=1-exp(-1/(prism_sr*0.22));
+prism_mDec=1-meterA;
+prism_phInc=slider3/prism_sr;
+prism_nv=max(1,min(4,floor(slider4+0.5)));
+prism_invNv=1/prism_nv;
+prism_shape=max(0,min(2,floor(slider11+0.5)));
+prism_lrOff=(slider5/360)*prism_invNv;
+prism_lrStag=0;
+prism_fb=0;prism_widthS=1;prism_useBass=1;
+prism_warm=clamp(slider12*0.01,0,1);
+prism_wDrive=1+prism_warm*2.2;
+prism_wComp=1/(1+prism_warm*0.62);
+prism_mixT=mixS;prism_outT=outS;prism_maxD=65536-6;
+
+pre=3000000;
+def=3000400;
+loMem=3000430;
+hiMem=3000460;
+stepMem=3000490;
+ab=3000520;
+ui_compare=3001200;
+ui_rand=3001240;
+ui_page=0;ui_cv=0;ui_cp=-1;ui_active=0;ui_last=0;ui_lastR=0;
+
+// Defaults, Ranges & Steps (14 parameters)
+def[0]=18;    loMem[0]=1;     hiMem[0]=45;    stepMem[0]=0.1;
+def[1]=3;     loMem[1]=0.05;  hiMem[1]=15;    stepMem[1]=0.05;
+def[2]=0.35;  loMem[2]=0.05;  hiMem[2]=8;     stepMem[2]=0.05;
+def[3]=2;     loMem[3]=1;     hiMem[3]=4;     stepMem[3]=1;
+def[4]=120;   loMem[4]=0;     hiMem[4]=180;   stepMem[4]=1;
+def[5]=0;     loMem[5]=-80;   hiMem[5]=80;    stepMem[5]=1;
+def[6]=90;    loMem[6]=20;    hiMem[6]=1500;  stepMem[6]=5;
+def[7]=11000; loMem[7]=500;   hiMem[7]=18000; stepMem[7]=50;
+def[8]=100;   loMem[8]=0;     hiMem[8]=200;   stepMem[8]=1;
+def[9]=120;   loMem[9]=0;     hiMem[9]=400;   stepMem[9]=5;
+def[10]=0;    loMem[10]=0;    hiMem[10]=2;    stepMem[10]=1;
+def[11]=15;   loMem[11]=0;    hiMem[11]=100;  stepMem[11]=1;
+def[12]=40;   loMem[12]=0;    hiMem[12]=100;  stepMem[12]=1;
+def[13]=0;    loMem[13]=-24;  hiMem[13]=6;    stepMem[13]=0.1;
+
+// 18 Curated Factory Presets (14 params each)
+p=pre;
+p[0]=16.0; p[1]=1.4;  p[2]=0.22; p[3]=2; p[4]=110; p[5]=0;   p[6]=110; p[7]=12000; p[8]=105; p[9]=130; p[10]=0; p[11]=12; p[12]=24; p[13]=0; p+=14;
+p[0]=18.5; p[1]=2.6;  p[2]=0.32; p[3]=2; p[4]=180; p[5]=0;   p[6]=100; p[7]=8200;  p[8]=125; p[9]=140; p[10]=1; p[11]=48; p[12]=46; p[13]=0; p+=14;
+p[0]=17.0; p[1]=3.2;  p[2]=0.55; p[3]=2; p[4]=180; p[5]=0;   p[6]=120; p[7]=7500;  p[8]=145; p[9]=150; p[10]=1; p[11]=58; p[12]=52; p[13]=0; p+=14;
+p[0]=15.0; p[1]=2.1;  p[2]=0.28; p[3]=4; p[4]=180; p[5]=0;   p[6]=140; p[7]=11500; p[8]=160; p[9]=160; p[10]=1; p[11]=32; p[12]=44; p[13]=0; p+=14;
+p[0]=21.0; p[1]=4.5;  p[2]=0.26; p[3]=4; p[4]=135; p[5]=10;  p[6]=90;  p[7]=9500;  p[8]=150; p[9]=140; p[10]=2; p[11]=42; p[12]=48; p[13]=0; p+=14;
+p[0]=24.0; p[1]=3.6;  p[2]=0.42; p[3]=3; p[4]=120; p[5]=15;  p[6]=160; p[7]=10500; p[8]=135; p[9]=180; p[10]=2; p[11]=22; p[12]=34; p[13]=0; p+=14;
+p[0]=14.0; p[1]=1.8;  p[2]=0.20; p[3]=2; p[4]=95;  p[5]=0;   p[6]=220; p[7]=11000; p[8]=115; p[9]=240; p[10]=0; p[11]=35; p[12]=32; p[13]=0; p+=14;
+p[0]=19.0; p[1]=2.4;  p[2]=0.50; p[3]=2; p[4]=180; p[5]=0;   p[6]=110; p[7]=8800;  p[8]=130; p[9]=130; p[10]=1; p[11]=52; p[12]=45; p[13]=0; p+=14;
+p[0]=22.0; p[1]=5.2;  p[2]=0.18; p[3]=4; p[4]=150; p[5]=12;  p[6]=80;  p[7]=6200;  p[8]=155; p[9]=120; p[10]=2; p[11]=65; p[12]=50; p[13]=0; p+=14;
+p[0]=26.0; p[1]=7.2;  p[2]=0.14; p[3]=4; p[4]=165; p[5]=18;  p[6]=70;  p[7]=7800;  p[8]=175; p[9]=110; p[10]=2; p[11]=30; p[12]=56; p[13]=0; p+=14;
+p[0]=3.2;  p[1]=2.1;  p[2]=0.18; p[3]=1; p[4]=90;  p[5]=62;  p[6]=100; p[7]=11000; p[8]=120; p[9]=120; p[10]=1; p[11]=38; p[12]=50; p[13]=0; p+=14;
+p[0]=2.2;  p[1]=1.3;  p[2]=0.35; p[3]=1; p[4]=140; p[5]=-58; p[6]=120; p[7]=9500;  p[8]=130; p[9]=120; p[10]=1; p[11]=28; p[12]=48; p[13]=0; p+=14;
+p[0]=4.5;  p[1]=3.4;  p[2]=0.09; p[3]=1; p[4]=110; p[5]=-72; p[6]=90;  p[7]=13000; p[8]=140; p[9]=100; p[10]=0; p[11]=45; p[12]=50; p[13]=0; p+=14;
+p[0]=8.0;  p[1]=2.6;  p[2]=4.20; p[3]=1; p[4]=90;  p[5]=0;   p[6]=100; p[7]=9000;  p[8]=100; p[9]=0;   p[10]=0; p[11]=40; p[12]=100;p[13]=0; p+=14;
+p[0]=14.0; p[1]=4.2;  p[2]=1.45; p[3]=1; p[4]=45;  p[5]=0;   p[6]=140; p[7]=4200;  p[8]=90;  p[9]=100; p[10]=2; p[11]=78; p[12]=100;p[13]=0; p+=14;
+p[0]=28.0; p[1]=1.1;  p[2]=0.16; p[3]=2; p[4]=180; p[5]=0;   p[6]=180; p[7]=12000; p[8]=160; p[9]=180; p[10]=2; p[11]=18; p[12]=42; p[13]=0; p+=14;
+p[0]=9.5;  p[1]=0.8;  p[2]=0.65; p[3]=3; p[4]=120; p[5]=68;  p[6]=260; p[7]=15000; p[8]=150; p[9]=220; p[10]=2; p[11]=25; p[12]=38; p[13]=0; p+=14;
+p[0]=34.0; p[1]=9.5;  p[2]=0.22; p[3]=4; p[4]=180; p[5]=28;  p[6]=110; p[7]=5400;  p[8]=185; p[9]=150; p[10]=2; p[11]=72; p[12]=68; p[13]=0; p+=14;
+
+ui_rand[0]=1;ui_rand[1]=2;ui_rand[2]=3;ui_rand[3]=5;ui_rand[4]=12;
+
+function snapshot() local(i)(i=0;loop(14,ab[i]=slider(i+1);i+=1;);abPreset=preset;undoValid=1;);
+function swapab() local(i,t)(undoValid?(i=0;loop(14,t=slider(i+1);slider(i+1)=ab[i];ab[i]=t;i+=1;);t=preset;preset=abPreset;abPreset=t;sliderchange(-1);););
+function loadpreset(k) local(i)(snapshot();i=0;loop(14,slider(i+1)=k<0?def[i]:pre[k*14+i];i+=1;);preset=k;sliderchange(-1););
+
+@block
+bufL=0; bufR=65536;
+prism_sr=srate>0 ? srate : 48000;
+prism_lastSR!=prism_sr ? (
+ memset(0,0,131072);
+ prism_write=0;lpL=0;lpR=0;hpL=0;hpR=0;sideLo1=0;sideLo2=0;
+ delayS=0;depS=0;
+ prism_lastSR=prism_sr;
+);
+base=slider1*0.001*prism_sr;
+dep=min(slider2*0.001*prism_sr,max(0,base-4));
+delayS<=0 ? (delayS=base;depS=dep;);
+slew=1-exp(-1/(prism_sr*0.035));
+gainSlew=1-exp(-1/(prism_sr*0.012));
+lpa=1-exp(-2*$pi*min(slider8,prism_sr*0.45)/prism_sr);
+hpa=1-exp(-2*$pi*min(slider7,prism_sr*0.40)/prism_sr);
+bassa=1-exp(-2*$pi*max(1,slider10)/prism_sr);
+meterA=1-exp(-1/(prism_sr*0.22));
+prism_mDec=1-meterA;
+
+prism_phInc=slider3/prism_sr;
+prism_nv=max(1,min(4,floor(slider4+0.5)));
+prism_invNv=1/prism_nv;
+prism_shape=max(0,min(2,floor(slider11+0.5)));
+
+prism_spNorm=slider5/180;
+prism_nv==1 ? (
+ prism_lrOff=slider5/360;
+) : (
+ prism_lrOff=(slider5/360)*prism_invNv;
+);
+(prism_nv>1 && slider1>5) ? (
+ prism_lrStag=prism_spNorm*min(0.65,slider1*0.03)*0.001*prism_sr;
+) : (
+ prism_lrStag=0;
+);
+
+prism_fb=max(-0.8,min(0.8,slider6*0.01));
+prism_widthS=max(0,min(2,slider9*0.01));
+prism_useBass=slider10>0;
+
+prism_warm=max(0,min(1,slider12*0.01));
+prism_wDrive=1+prism_warm*2.2;
+prism_wComp=1/(1+prism_warm*0.62);
+
+prism_mixT=max(0,min(1,slider13*0.01));
+prism_outT=exp(slider14*prism_db2ln);
+prism_maxD=65536-6;
+
+@sample
+inL=spl0;
+inR=spl1;
+!(inL>=-64 && inL<=64) ? (inL=0; prism_bad+=1;);
+!(inR>=-64 && inR<=64) ? (inR=0; prism_bad+=1;);
+
+delayS+=(base-delayS)*slew;
+depS+=(dep-depS)*slew;
+phase+=prism_phInc;
+phase>=1 ? (phase-=1;);
+
+sumL=0;
+sumR=0;
+vi=0;
+loop(prism_nv,
+ vph=phase+vi*prism_invNv;
+
+ qL=vph-floor(vph);
+ prism_shape==0 ? (
+  wL=sin(2*$pi*qL);
+ ) : (
+  prism_shape==1 ? (
+   wL=4*abs(qL-0.5)-1;
+  ) : (
+   wL=(0.76*sin(2*$pi*qL)+0.24*sin(2*$pi*(qL*2+0.17)))*1.04;
+  );
+ );
+
+ qR=vph+prism_lrOff;
+ qR-=floor(qR);
+ prism_shape==0 ? (
+  wR=sin(2*$pi*qR);
+ ) : (
+  prism_shape==1 ? (
+   wR=4*abs(qR-0.5)-1;
+  ) : (
+   wR=(0.76*sin(2*$pi*qR)+0.24*sin(2*$pi*(qR*2+0.17)))*1.04;
+  );
+ );
+
+ (vi&1) ? (stag=prism_lrStag;) : (stag=-prism_lrStag;);
+ dL=max(4,min(prism_maxD,delayS+stag+depS*wL));
+ dR=max(4,min(prism_maxD,delayS-stag+depS*wR));
+
+ // 4-point Cubic Hermite interpolation (Left)
+ pL=prism_write-dL;
+ pL<0 ? (pL+=65536;);
+ pL>=65536 ? (pL-=65536;);
+ jL=floor(pL);
+ fL=pL-jL;
+ i1=jL;
+ i1<0 ? (i1+=65536;);
+ i1>=65536 ? (i1-=65536;);
+ i0=i1-1; i0<0 ? (i0+=65536;);
+ i2=i1+1; i2>=65536 ? (i2-=65536;);
+ i3=i1+2; i3>=65536 ? (i3-=65536;);
+ y0=bufL[i0];
+ y1=bufL[i1];
+ y2=bufL[i2];
+ y3=bufL[i3];
+ c1=0.5*(y2-y0);
+ c2=y0-2.5*y1+2.0*y2-0.5*y3;
+ c3=0.5*(y3-y0)+1.5*(y1-y2);
+ sumL+=((c3*fL+c2)*fL+c1)*fL+y1;
+
+ // 4-point Cubic Hermite interpolation (Right)
+ pR=prism_write-dR;
+ pR<0 ? (pR+=65536;);
+ pR>=65536 ? (pR-=65536;);
+ jR=floor(pR);
+ fR=pR-jR;
+ i1=jR;
+ i1<0 ? (i1+=65536;);
+ i1>=65536 ? (i1-=65536;);
+ i0=i1-1; i0<0 ? (i0+=65536;);
+ i2=i1+1; i2>=65536 ? (i2-=65536;);
+ i3=i1+2; i3>=65536 ? (i3-=65536;);
+ y0=bufR[i0];
+ y1=bufR[i1];
+ y2=bufR[i2];
+ y3=bufR[i3];
+ c1=0.5*(y2-y0);
+ c2=y0-2.5*y1+2.0*y2-0.5*y3;
+ c3=0.5*(y3-y0)+1.5*(y1-y2);
+ sumR+=((c3*fR+c2)*fR+c1)*fR+y1;
+
+ vi+=1;
+);
+
+!(sumL>=-100 && sumL<=100) ? (sumL=0; prism_bad+=1;);
+!(sumR>=-100 && sumR<=100) ? (sumR=0; prism_bad+=1;);
+
+aL=sumL*prism_invNv;
+aR=sumR*prism_invNv;
+hpL+=(aL-hpL)*hpa;
+hpR+=(aR-hpR)*hpa;
+!(hpL>=-100 && hpL<=100) ? (hpL=0; prism_bad+=1;);
+!(hpR>=-100 && hpR<=100) ? (hpR=0; prism_bad+=1;);
+
+lpL+=(aL-hpL-lpL)*lpa;
+lpR+=(aR-hpR-lpR)*lpa;
+!(lpL>=-100 && lpL<=100) ? (lpL=0; prism_bad+=1;);
+!(lpR>=-100 && lpR<=100) ? (lpR=0; prism_bad+=1;);
+
+// Soft-clipped feedback write
+fbL=max(-3,min(3,lpL));
+fbL2=fbL*fbL;
+fbL=fbL*(27+fbL2)/(27+9*fbL2);
+fbR=max(-3,min(3,lpR));
+fbR2=fbR*fbR;
+fbR=fbR*(27+fbR2)/(27+9*fbR2);
+wL_in=inL+prism_fb*fbL;
+wR_in=inR+prism_fb*fbR;
+!(wL_in>=-64 && wL_in<=64) ? (wL_in=0; prism_bad+=1;);
+!(wR_in>=-64 && wR_in<=64) ? (wR_in=0; prism_bad+=1;);
+bufL[prism_write]=wL_in;
+bufR[prism_write]=wR_in;
+prism_write+=1;
+prism_write>=65536 ? (prism_write=0;);
+prism_samples+=1;
+
+// Analog BBD Warmth (wet bus only)
+wOutL=lpL;
+wOutR=lpR;
+prism_warm>0.001 ? (
+ sL=max(-3,min(3,lpL*prism_wDrive));
+ sL2=sL*sL;
+ sL=(sL*(27+sL2)/(27+9*sL2))*prism_wComp;
+ sR=max(-3,min(3,lpR*prism_wDrive));
+ sR2=sR*sR;
+ sR=(sR*(27+sR2)/(27+9*sR2))*prism_wComp;
+ wOutL+=(sL-wOutL)*prism_warm;
+ wOutR+=(sR-wOutR)*prism_warm;
+);
+
+// M/S Width & 12 dB/oct Mono Bass HPF on Side
+mid=(wOutL+wOutR)*0.5;
+side=(wOutL-wOutR)*0.5*prism_widthS;
+prism_useBass ? (
+ sideLo1+=(side-sideLo1)*bassa;
+ sTmp=side-sideLo1;
+ sideLo2+=(sTmp-sideLo2)*bassa;
+ side=sTmp-sideLo2;
+ !(sideLo1>=-100 && sideLo1<=100) ? (sideLo1=0; prism_bad+=1;);
+ !(sideLo2>=-100 && sideLo2<=100) ? (sideLo2=0; prism_bad+=1;);
+) : (
+ sideLo1=0;
+ sideLo2=0;
+);
+wetL=mid+side;
+wetR=mid-side;
+!(wetL>=-100 && wetL<=100) ? (wetL=0; prism_bad+=1;);
+!(wetR>=-100 && wetR<=100) ? (wetR=0; prism_bad+=1;);
+prism_wetProbe=wetL;
+
+mixS+=(prism_mixT-mixS)*gainSlew;
+outS+=(prism_outT-outS)*gainSlew;
+!(mixS>=0 && mixS<=1) ? (mixS=prism_mixT; prism_bad+=1;);
+!(outS>=0 && outS<=10) ? (outS=prism_outT; prism_bad+=1;);
+
+spl0=((1-mixS)*inL+mixS*wetL)*outS;
+spl1=((1-mixS)*inR+mixS*wetR)*outS;
+!(spl0>=-100 && spl0<=100) ? (spl0=inL; prism_bad+=1;);
+!(spl1>=-100 && spl1<=100) ? (spl1=inR; prism_bad+=1;);
+
+!(meterIn>=0 && meterIn<=100) ? (meterIn=0;);
+!(meterWet>=0 && meterWet<=100) ? (meterWet=0;);
+!(meterOut>=0 && meterOut<=100) ? (meterOut=0;);
+meterIn=max(max(abs(inL),abs(inR)),meterIn*prism_mDec);
+meterWet=max(max(abs(wetL),abs(wetR)),meterWet*prism_mDec);
+meterOut=max(max(abs(spl0),abs(spl1)),meterOut*prism_mDec);
+
+@gfx 1000 700
+function pname(k) (k==1?"Base delay":k==2?"Depth":k==3?"Rate":k==4?"Voices":k==5?"Phase spread":k==6?"Feedback":k==7?"High pass":k==8?"Low pass":k==9?"Width":k==10?"Mono bass":k==11?"LFO shape":k==12?"Warmth":k==13?"Mix":k==14?"Output":"";);
+function unit(k) (k==1?"ms":k==2?"ms":k==3?"Hz":k==4?"":k==5?"deg":k==6?"%":k==7?"Hz":k==8?"Hz":k==9?"%":k==10?"Hz":k==11?"":k==12?"%":k==13?"%":k==14?"dB":"";);
+function hintstr(k) (
+ k==1?"Retardo base: 1-5 ms flanger, 12-30 ms chorus y ensamble.":
+ k==2?"Profundidad del barrido de modulacion en milisegundos.":
+ k==3?"Velocidad del oscilador LFO en Hz.":
+ k==4?"Numero de voces paralelas moduladas (1 a 4).":
+ k==5?"Desfase estereo entre canal izquierdo y derecho en grados.":
+ k==6?"Realimentacion con saturacion suave; valores negativos invierten fase.":
+ k==7?"Filtro pasa-altos de la senal wet para mantener graves limpios.":
+ k==8?"Filtro pasa-bajos de la senal wet para suavizar agudos.":
+ k==9?"Anchura estereo Mid/Side del bus wet.":
+ k==10?"Filtro pasa-altos de 12 dB/oct en el canal Side para graves mono solidos.":
+ k==11?"Forma del LFO: Sine (suave), Triangle (BBD clasico) u Organic (deriva analogica).":
+ k==12?"Calidez BBD: saturacion armonica analogica aplicada solo a la senal wet.":
+ k==13?"Mezcla entre senal original y efecto. 100% para vibrato o envio auxiliar.":
+ k==14?"Ganancia final de salida. Vigila el medidor OUT.":
+ "Arrastra knobs | Ctrl: fino | derecho: reset | Mix siempre visible";
+);
+function ptitle(k) (
+ k==0?"Subtle Air Chorus":k==1?"Juno 60 Mode I":k==2?"Juno 60 Mode II":k==3?"Dimension D Ensemble":
+ k==4?"Vintage BBD Rich":k==5?"Vocal Doubler Silk":k==6?"Tight Bass Chorus":k==7?"Clean Guitar 80s":
+ k==8?"Synth Pad Lush":k==9?"Deep Ocean Drift":k==10?"Jet Flanger Sweep":k==11?"Metallic Comb":
+ k==12?"Through-Zero Style":k==13?"Classic Vibrato":k==14?"Lo-Fi Tape Warble":k==15?"Wide Stereo Haas":
+ k==16?"Shimmer Comb Stereo":k==17?"Dreamy Shoegaze":"Custom / Neutral";
+);
+function ui_discrete(k) (k==11;);
+function ui_choices(k) (k==11?"Sine|Triangle|Organic":"";);
+function ui_value(k) local(v)(
+ v=slider(k);
+ k==11 ? (v<0.5?"Sine":v<1.5?"Triangle":"Organic") :
+ k==4 ? (sprintf(#ui_val,"%.0f",v);#ui_val;) :
+ (stepMem[k-1]<1?sprintf(#ui_val,"%.2f %s",v,unit(k)):sprintf(#ui_val,"%.0f %s",v,unit(k));#ui_val;);
+);
+function ui_lfo(p,sh) local(q,res)(
+ q=p-floor(p);
+ sh==0 ? (
+  res=sin(2*$pi*q);
+ ) : (
+  sh==1 ? (
+   res=4*abs(q-0.5)-1;
+  ) : (
+   res=(0.76*sin(2*$pi*q)+0.24*sin(2*$pi*(q*2+0.17)))*1.04;
+  );
+ );
+ res;
+);
+function ui_ac(a)(gfx_set(0.54,0.80,0.89,a););
+function ui_ac2(a)(gfx_set(0.75,0.58,0.92,a););
+
+function ui_col(r,g,b,a)(gfx_set(r,g,b,a););
+function ui_box(x,y,w,h)(gfx_rect(ui_ox+x*ui_s,ui_oy+y*ui_s,w*ui_s,h*ui_s););
+function ui_line(x,y,x2,y2)(gfx_line(ui_ox+x*ui_s,ui_oy+y*ui_s,ui_ox+x2*ui_s,ui_oy+y2*ui_s,1););
+function ui_dot(x,y,r,f)(gfx_circle(ui_ox+x*ui_s,ui_oy+y*ui_s,max(.5,r*ui_s),f,1););
+function ui_txt(x,y,str,sz)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_center(x,y,str,sz) local(tw,th)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_measurestr(str,tw,th);gfx_x=ui_ox+x*ui_s-tw*.5;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_hit(x,y,w,h)(ui_mx>=x&&ui_mx<x+w&&ui_my>=y&&ui_my<y+h;);
+function ui_button(x,y,w,h,str,sel) local(over)(over=ui_hit(x,y,w,h);ui_col(.13+over*.05,.15+over*.05,.19+over*.05,1);ui_box(x,y,w,h);sel?(ui_ac(.22);ui_box(x,y,w,h);ui_ac(1);ui_box(x,y+h-2,w,2););ui_ac(sel?1:.85);ui_center(x+w*.5,y+(h-15)*.5,str,13);ui_click&&over;);
+function ui_change(k,v) local(lo,hi,st,q)(lo=loMem[k-1];hi=hiMem[k-1];st=stepMem[k-1];q=clamp(lo+floor((v-lo)/st+.5)*st,lo,hi);abs(q-slider(k))>.00000001?(slider(k)=q;sliderchange(2^(k-1));slider_automate(2^(k-1));preset=-1;););
+function ui_end(k)(slider_automate(2^(k-1),1););
+function ui_once(k,v)(snapshot();ui_change(k,v);ui_end(k););
+function ui_adjust(k,x,y,w,h) local(over,v,lo,hi)(over=ui_hit(x,y,w,h);lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);over?ui_hover=k;ui_click&&over?(snapshot();ui_active=k;ui_y0=ui_my;ui_v0=v;);ui_down&&ui_active==k?ui_change(k,ui_v0+(ui_y0-ui_my)*(hi-lo)/((mouse_cap&4)?850:170));ui_rclick&&over?ui_once(k,def[k-1]);over&&mouse_wheel!=0?(ui_once(k,v+(mouse_wheel>0?1:-1)*stepMem[k-1]*((mouse_cap&4)?1:max(1,floor((hi-lo)/stepMem[k-1]/80))));mouse_wheel=0;););
+function ui_knob(k,x,y,w,h) local(v,z,theta,j,ang,cx,cy,r,over)(
+ over=ui_hit(x,y,w,h);v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);cx=x+w*.5;cy=y+68;r=34;
+ ui_col(.11,.13,.17,1);ui_box(x,y,w,h);over?(ui_ac(.12);ui_box(x,y,w,h););ui_col(.79,.81,.85,1);ui_center(cx,y+10,pname(k),14);
+ ui_col(.20,.23,.29,1);j=0;loop(42,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_ac(.95);j=0;loop(floor(z*41)+1,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_col(.075,.09,.12,1);ui_dot(cx,cy,r,1);ui_col(.24,.27,.32,1);ui_dot(cx,cy,r,0);theta=-2.35+z*4.7;ui_ac(1);ui_line(cx+sin(theta)*17,cy-cos(theta)*17,cx+sin(theta)*29,cy-cos(theta)*29);ui_dot(cx+sin(theta)*29,cy-cos(theta)*29,2,1);
+ ui_ac(1);ui_center(cx,y+115,ui_value(k),15);ui_adjust(k,x,y,w,h);
+);
+function ui_choice(k,x,y,w,h) local(over,sel,n,v)(
+ over=ui_hit(x,y,w,h);over?ui_hover=k;ui_col(.11,.13,.17,1);ui_box(x,y,w,h);ui_col(.79,.81,.85,1);ui_center(x+w*.5,y+10,pname(k),14);v=slider(k);n=hiMem[k-1]-loMem[k-1]+1;
+ n==2?(ui_button(x+10,y+39,w-20,56,ui_value(k),v>=.5)?ui_once(k,1-v);):(
+ ui_button(x+10,y+39,w-20,56,ui_value(k),1)?(gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+(y+97)*ui_s;sel=gfx_showmenu(ui_choices(k));sel>0?ui_once(k,loMem[k-1]+sel-1);););
+ ui_col(.54,.59,.66,1);ui_center(x+w*.5,y+109,n==2?"Click para alternar":"Click para elegir",11);ui_rclick&&over?ui_once(k,def[k-1]);
+);
+function ui_control(k,x,y,w,h)(ui_discrete(k)?ui_choice(k,x,y,w,h):ui_knob(k,x,y,w,h););
+function ui_meter(x,y,w,label,v) local(db,t)(db=20*log(max(.000000001,v))/log(10);t=clamp((db+60)/60,0,1);ui_col(.65,.69,.75,1);ui_txt(x,y,label,12);sprintf(#ui_m,"%.1f dB",db);ui_txt(x+w-72,y,#ui_m,12);ui_col(.18,.21,.26,1);ui_box(x,y+19,w,8);db>0?ui_col(1,.32,.24,1):ui_ac(.95);ui_box(x,y+19,w*t,8););
+function ui_fader(k,x,y,w) local(v,z,over)(v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);over=ui_hit(x,y,w,39);over?ui_hover=k;ui_col(.73,.76,.81,1);ui_txt(x,y,pname(k),12);ui_ac(1);ui_txt(x+w-68,y,ui_value(k),12);ui_col(.18,.21,.26,1);ui_box(x,y+20,w,9);ui_ac(.85);ui_box(x,y+20,w*z,9);ui_click&&over?(snapshot();ui_active=k;);ui_down&&ui_active==k?ui_change(k,loMem[k-1]+clamp((ui_mx-x)/w,0,1)*(hiMem[k-1]-loMem[k-1]));ui_rclick&&over?ui_once(k,def[k-1]););
+function ui_store() local(i)(i=0;loop(14,ui_compare[i]=slider(i+1);i+=1;);ui_cp=preset;ui_cv=1;);
+function ui_swap() local(i,t)(ui_cv?(snapshot();i=0;loop(14,t=slider(i+1);slider(i+1)=ui_compare[i];ui_compare[i]=t;i+=1;);t=preset;preset=ui_cp;ui_cp=t;sliderchange(-1);):ui_store(););
+function ui_random() local(i,k,lo,hi,v)(snapshot();i=0;loop(5,k=ui_rand[i];lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);v=clamp(v+(rand(1)-.5)*.18*(hi-lo),lo,hi);ui_change(k,v);ui_end(k);i+=1;);sliderchange(-1););
+function ui_grid(x,y,w,h) local(j)(ui_col(.07,.09,.12,1);ui_box(x,y,w,h);ui_col(.20,.24,.30,.65);j=1;loop(7,ui_line(x+j*w/8,y,x+j*w/8,y+h);j+=1;);j=1;loop(4,ui_line(x,y+j*h/5,x+w,y+j*h/5);j+=1;););
+
+function ui_visual() local(i,j,n,sh,ph,lrOff,x,y,depms,basems,prevx,prevy,amp,over,modeStr)(
+ over=ui_hit(38,159,690,244);
+ ui_grid(38,159,690,244);
+ n=max(1,min(4,floor(slider4+0.5)));
+ sh=max(0,min(2,floor(slider11+0.5)));
+ depms=slider2;basems=slider1;
+ modeStr=basems<6?"FLANGER":(slider13>95?"VIBRATO":"CHORUS");
+
+ ui_col(.65,.70,.78,1);
+ ui_txt(48,168,"LFO VOICE PHASES / CYAN: L  |  VIOLET: R",12);
+ lrOff=(n==1)?(slider5/360):((slider5/360)/n);
+
+ i=0;loop(n,
+  ui_ac(0.32+0.58*(i==0));
+  j=0;loop(96,
+   ph=phase+i/n+j/95;
+   x=52+j/95*662;
+   amp=ui_lfo(ph,sh)*min(1,depms/12)*72;
+   y=282-amp;
+   j>0?ui_line(prevx,prevy,x,y);
+   prevx=x;prevy=y;j+=1;
+  );
+  ui_ac2(0.28+0.44*(i==0));
+  j=0;loop(96,
+   ph=phase+i/n+lrOff+j/95;
+   x=52+j/95*662;
+   amp=ui_lfo(ph,sh)*min(1,depms/12)*72;
+   y=282-amp;
+   j>0?ui_line(prevx,prevy,x,y);
+   prevx=x;prevy=y;j+=1;
+  );
+  ui_col(.95,.98,1,1);
+  ui_dot(52,282-ui_lfo(phase+i/n,sh)*min(1,depms/12)*72,3.5,1);
+  ui_ac2(1);
+  ui_dot(64,282-ui_lfo(phase+i/n+lrOff,sh)*min(1,depms/12)*72,3.0,1);
+  i+=1;
+ );
+
+ ui_col(.57,.64,.73,1);
+ ui_txt(48,384,"Arrastra aqui: X = Rate  |  Y = Depth  |  4-pt Cubic Hermite",11);
+ ui_click&&over?(snapshot();ui_active=99;);
+ ui_down&&ui_active==99?(
+  ui_change(3,loMem[2]+clamp((ui_mx-38)/690,0,1)*(hiMem[2]-loMem[2]));
+  ui_change(2,loMem[1]+clamp(1-(ui_my-159)/244,0,1)*(hiMem[1]-loMem[1]));
+ );
+
+ // Right telemetry column (Studio Family layout)
+ ui_ac(1);ui_txt(757,161,modeStr,26);
+ ui_col(.65,.70,.78,1);ui_txt(757,207,"BASE DELAY",12);
+ sprintf(#ui_g,"%.1f ms",basems);ui_ac(1);ui_txt(757,226,#ui_g,25);
+ ui_col(.65,.70,.78,1);ui_txt(757,272,"RATE / DEPTH",12);
+ sprintf(#ui_g,"%.2f Hz",slider3);ui_ac(1);ui_txt(757,291,#ui_g,25);
+ ui_col(.65,.70,.78,1);
+ sprintf(#ui_g,"Depth: %.2f ms  |  %d Voices",depms,n);ui_txt(757,336,#ui_g,12);
+ sprintf(#ui_g,"Warmth: %.0f%%  |  FB: %.0f%%",slider12,slider6);ui_txt(757,356,#ui_g,12);
+ sprintf(#ui_g,"Width: %.0f%%  |  Bass: %.0f Hz",slider9,slider10);ui_txt(757,376,#ui_g,12);
+);
+
+// Main GFX Frame (Studio Family 1.2 - 1000x700)
+ui_s=max(.001,min(gfx_w/1000,gfx_h/700));ui_ox=(gfx_w-1000*ui_s)*.5;ui_oy=(gfx_h-700*ui_s)*.5;
+ui_mx=(mouse_x-ui_ox)/ui_s;ui_my=(mouse_y-ui_oy)/ui_s;ui_down=(mouse_cap&1)!=0;ui_rd=(mouse_cap&2)!=0;ui_click=ui_down&&!ui_last;ui_rclick=ui_rd&&!ui_lastR;ui_hover=0;
+!ui_down&&ui_active>0?(ui_active==99?(ui_end(3);ui_end(2);):ui_end(ui_active);ui_active=0;);
+
+ui_col(.045,.055,.075,1);gfx_rect(0,0,gfx_w,gfx_h);
+ui_ac(1);ui_txt(20,14,"PRISM",33);
+ui_col(.58,.63,.71,1);ui_txt(22,52,"MODULATION STUDIO / VISUAL STUDIO 2.7 | ParanoidAudio",12);
+
+// Top Preset & Utility Bar
+ui_button(305,20,34,38,"<",0)?loadpreset(preset<0?17:wrap(preset-1,18));
+ui_button(343,20,240,38,ptitle(preset),0)?(
+ gfx_x=ui_ox+343*ui_s;gfx_y=ui_oy+59*ui_s;
+ ui_pick=gfx_showmenu("Subtle Air Chorus|Juno 60 Mode I|Juno 60 Mode II|Dimension D Ensemble|Vintage BBD Rich|Vocal Doubler Silk|Tight Bass Chorus|Clean Guitar 80s|Synth Pad Lush|Deep Ocean Drift|Jet Flanger Sweep|Metallic Comb|Through-Zero Style|Classic Vibrato|Lo-Fi Tape Warble|Wide Stereo Haas|Shimmer Comb Stereo|Dreamy Shoegaze");
+ ui_pick>0&&ui_pick<=18?loadpreset(ui_pick-1);
+);
+ui_button(587,20,34,38,">",0)?loadpreset(preset<0?0:wrap(preset+1,18));
+ui_button(631,20,67,38,"STORE A",ui_cv)?ui_store();
+ui_button(702,20,52,38,"A/B",ui_cv)?ui_swap();
+ui_button(758,20,60,38,"UNDO",undoValid)?swapab();
+ui_button(822,20,76,38,"VARIAR",0)?ui_random();
+ui_button(902,20,78,38,"INIT",0)?loadpreset(-1);
+
+// Page Navigation Tabs
+ui_button(20,83,220,34,"MODULATION",ui_page==0)?ui_page=0;
+ui_button(247,83,220,34,"TONE / SPACE",ui_page==1)?ui_page=1;
+ui_button(474,83,220,34,"MONITOR",ui_page==2)?ui_page=2;
+ui_button(702,83,135,34,native?"HIDE PARAMS":"HOST PARAMS",native)?(native=!native;slider_show(-1,native););
+ui_button(844,83,136,34,"? AYUDA",ui_page==3)?ui_page=3;
+
+// Main Visual Panel
+ui_col(.095,.115,.15,1);ui_box(20,127,960,295);
+ui_ac(1);ui_txt(38,136,"MODULATION FIELD",13);
+sprintf(#ui_lfoBtn,"LFO: %s",ui_value(11));
+ui_button(475,130,243,26,#ui_lfoBtn,1)?ui_once(11,(floor(slider11+.5)+1)%3);
+
+ui_page==3?(
+ ui_col(.79,.82,.87,1);
+ ui_txt(42,169,"Arrastra verticalmente los knobs. Ctrl = ajuste fino; rueda = pasos.",18);
+ ui_txt(42,203,"Clic derecho: valor inicial. LFO shape alterna entre Sine, Triangle y Organic.",16);
+ ui_txt(42,235,"STORE A guarda la referencia; A/B intercambia los dos estados.",16);
+ ui_txt(42,267,"UNDO intercambia el ultimo cambio. VARIAR modifica macros en rango limitado.",16);
+ ui_txt(42,299,"INIT restaura los valores iniciales (Mix 40%, 2 Voces, Sine LFO).",16);
+ ui_txt(42,331,"Motor 7: Hermite 4-pt, Calidez BBD en wet y Mono Bass de 12 dB/oct.",16);
+ ui_txt(42,363,"Arrastra dentro del grafico MODULATION FIELD para mover Rate (X) y Depth (Y).",16);
+):ui_visual();
+
+// Bottom Control Deck (6 Controls per Page)
+ui_page==0?(
+ ui_control(1,20,432,152,140);
+ ui_control(2,180,432,152,140);
+ ui_control(3,340,432,152,140);
+ ui_control(4,500,432,152,140);
+ ui_control(5,660,432,152,140);
+ ui_control(6,820,432,152,140);
+):ui_page==1?(
+ ui_control(11,20,432,152,140);
+ ui_control(7,180,432,152,140);
+ ui_control(8,340,432,152,140);
+ ui_control(12,500,432,152,140);
+ ui_control(9,660,432,152,140);
+ ui_control(10,820,432,152,140);
+):ui_page==2?(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,445,"SIGNAL FLOW",14);
+ ui_meter(38,477,280,"INPUT",meterIn);
+ ui_meter(360,477,280,"WET",meterWet);
+ ui_meter(682,477,280,"OUTPUT",meterOut);
+ ui_col(.65,.69,.75,1);
+ sprintf(#ui_stat,"SR %.0f Hz | BPM %.1f | Invalid %.0f | Ring %.0f | Wet %.4f",prism_sr,tempo,prism_bad,prism_write,prism_wetProbe);
+ ui_txt(38,535,#ui_stat,14);
+):(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,448,"USO RAPIDO",16);
+ ui_col(.75,.79,.83,1);
+ ui_txt(38,482,"1. Elige un preset arriba.  2. Ajusta MODULATION y TONE / SPACE.  3. Revisa OUT.",16);
+ ui_txt(38,516,"Los controles Mix y Output siempre estan disponibles abajo.",16);
+);
+
+// Persistent Master Strip (IN / WET / OUT + Mix + Output)
+ui_col(.095,.115,.15,1);ui_box(20,585,960,65);
+ui_meter(34,601,170,"IN",meterIn);
+ui_meter(221,601,170,"WET",meterWet);
+ui_meter(408,601,170,"OUT",meterOut);
+ui_fader(13,601,601,175);
+ui_fader(14,791,601,175);
+
+// Hint Footer Bar
+ui_col(.095,.115,.15,1);ui_box(20,658,960,29);
+ui_ac(.9);ui_txt(30,665,ui_hover>0?hintstr(ui_hover):"Arrastra knobs | Ctrl: fino | derecho: reset | Mix siempre visible",12);
+
+ui_last=ui_down;
+ui_lastR=ui_rd;

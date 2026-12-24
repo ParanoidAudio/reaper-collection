@@ -1,0 +1,479 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:HORIZON - Stereo Imaging
+// v2.0 | Zero-latency Mid/Side & Mono-Compatible Stereo Imaging JSFX
+tags: stereo imaging mid-side width stereoizer
+options:maxmem=4000000
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:100<0,300,1>Width %
+slider2:0<0,100,1>Stereoize %
+slider3:0<-100,100,1>Position %
+slider4:120<0,400,5>Mono bass Hz
+slider5:0<-12,6,0.1>Mid gain dB
+slider6:0<-18,6,0.1>Side gain dB
+slider7:0<0,50,1>Crossfeed %
+slider8:12<1,30,0.1>Haas delay ms
+slider9:1<0,1,1>Haas side
+slider10:0<0,100,1>Haas mix %
+slider11:18000<1000,18000,100>Side low pass Hz
+slider12:0<0,100,1>Stereo safety %
+slider13:0<0,1,1>Mono check
+slider14:100<0,100,1>Mix %
+slider15:0<-24,6,0.1>Output dB
+
+@init
+ext_noinit=1;ext_tail_size=-1;slider_show(-1,0);
+NUMP=15;NUMPRE=18;
+preset=-1;undoValid=0;lastDown=0;active=0;meterIn=0;meterOut=0;meterWet=0;native=0;
+function clamp(v,lo,hi) (max(lo,min(hi,v)););
+function wrap(v,n) (v-floor(v/n)*n;);
+opt_db2ln=log(10)*0.05; opt_NM=65535;
+N=65536;bufL=0;bufR=N;wr=0;lastSR=0;mixS=1;outS=1;corr=1;safeS=1;midS=sideS=1;sterS=0;
+midPow=sidePow=0;sumLL=sumRR=sumLR=0;
+hp_z1=hp_z2=sideLP=0;
+ap_x1=ap_y1=ap_x2=ap_y2=ap_x3=ap_y3=ap_x4=ap_y4=ap_x5=ap_y5=ap_x6=ap_y6=0;
+
+// Memory layout
+pre=3000000;          // 18 * 15 = 270 floats
+def=3000400;          // 15 floats
+loMem=3000430;        // 15 floats
+hiMem=3000460;        // 15 floats
+stepMem=3000490;      // 15 floats
+ab=3000520;           // 15 floats
+ui_compare=3001200;   // 15 floats
+ui_rand=3001240;      // 6 floats
+ui_scopeL=3002000;    // 256 floats
+ui_scopeR=3002256;    // 256 floats
+ui_page=0;ui_cv=0;ui_active=0;ui_last=0;ui_lastR=0;ui_lang=0;
+ui_sw=0;ui_tick=0;memset(ui_scopeL,0,512);
+
+// Parameter ranges & defaults (Mix=100%, Safety=0% so every edit works immediately)
+// 1:Width 2:Stereoize 3:Position 4:MonoBass 5:MidGain 6:SideGain
+// 7:Crossfeed 8:HaasMs 9:HaasSide 10:HaasMix 11:SideLP 12:Safety 13:MonoChk 14:Mix 15:Out
+def[0]=100;   loMem[0]=0;     hiMem[0]=300;   stepMem[0]=1;
+def[1]=0;     loMem[1]=0;     hiMem[1]=100;   stepMem[1]=1;
+def[2]=0;     loMem[2]=-100;  hiMem[2]=100;   stepMem[2]=1;
+def[3]=120;   loMem[3]=0;     hiMem[3]=400;   stepMem[3]=5;
+def[4]=0;     loMem[4]=-12;   hiMem[4]=6;     stepMem[4]=0.1;
+def[5]=0;     loMem[5]=-18;   hiMem[5]=6;     stepMem[5]=0.1;
+def[6]=0;     loMem[6]=0;     hiMem[6]=50;    stepMem[6]=1;
+def[7]=12;    loMem[7]=1;     hiMem[7]=30;    stepMem[7]=0.1;
+def[8]=1;     loMem[8]=0;     hiMem[8]=1;     stepMem[8]=1;
+def[9]=0;     loMem[9]=0;     hiMem[9]=100;   stepMem[9]=1;
+def[10]=18000;loMem[10]=1000; hiMem[10]=18000;stepMem[10]=100;
+def[11]=0;    loMem[11]=0;    hiMem[11]=100;  stepMem[11]=1;
+def[12]=0;    loMem[12]=0;    hiMem[12]=1;    stepMem[12]=1;
+def[13]=100;  loMem[13]=0;    hiMem[13]=100;  stepMem[13]=1;
+def[14]=0;    loMem[14]=-24;  hiMem[14]=6;    stepMem[14]=0.1;
+
+function setpre(idx,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15) local(b)(
+ b=pre+idx*15;
+ b[0]=p1;b[1]=p2;b[2]=p3;b[3]=p4;b[4]=p5;b[5]=p6;b[6]=p7;b[7]=p8;
+ b[8]=p9;b[9]=p10;b[10]=p11;b[11]=p12;b[12]=p13;b[13]=p14;b[14]=p15;
+);
+
+// 18 Distinct, Immediately Audible Factory Presets
+//       idx  W    St   Pos  MB   Mid   Side  Xf   Hms  Hs  Hmx  LP     Saf  Mn  Mix  Out
+setpre( 0,  120,  15,   0, 110,  0.0,  0.0,  0, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Natural Stage
+setpre( 1,   55,   0,   0, 160,  1.5, -2.0,  0, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Focused Vocal
+setpre( 2,  100,  65,   0, 140,  0.0,  0.0,  0, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Mono to Stereo
+setpre( 3,  165,  35,   0, 130,  0.0,  0.0,  0, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Wide Chorus
+setpre( 4,  220,  55,   0, 150,  0.0,  0.0,  0, 12.0, 1,   0, 18000,  35,  0, 100,  0.0); // Ultra Panorama
+setpre( 5,  210,  75,   0, 160,  0.0,  0.0,  0, 12.0, 1,   0,  9500,  30,  0, 100,  0.0); // Shoegaze Wall
+setpre( 6,  115,   0,   0, 220,  0.0,  0.0,  0, 12.0, 1,   0, 18000,  50,  0, 100,  0.0); // Mono Bass Club
+setpre( 7,  100,   0,   0, 100,  0.0,  0.0, 22, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Soft Crossfeed
+setpre( 8,  100,   0,   0, 120,  0.0,  0.0,  0, 14.0, 0, 100, 18000,   0,  0, 100,  0.0); // Haas Left
+setpre( 9,  100,   0,   0, 120,  0.0,  0.0,  0, 14.0, 1, 100, 18000,   0,  0, 100,  0.0); // Haas Right
+setpre(10,  160,  60,   0, 130,  0.0,  0.0,  0, 12.0, 1,   0,  6500,   0,  0, 100,  0.0); // Dream Stereo
+setpre(11,  145,  30,   0, 140, -1.5,  2.0,  0, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Airy Sides
+setpre(12,  135,  45,   0, 120, -3.5,  0.0, 12, 12.0, 1,   0,  3800,   0,  0, 100,  0.0); // Distant Stage
+setpre(13,   35,   0,   0, 220,  1.5, -3.0,  0, 12.0, 1,   0, 18000,   0,  0, 100,  0.0); // Tight Center
+setpre(14,  112,  10,   0, 120,  0.0,  0.0,  0, 12.0, 1,   0, 18000,  45,  0, 100,  0.0); // Master Polish
+setpre(15,  150,  45,   0, 180,  0.0,  0.0,  0, 12.0, 1,   0, 18000,  75,  0, 100,  0.0); // Mono Safe Wide
+setpre(16,  180,  40,   0, 120, -5.0,  2.0,  0, 12.0, 1,   0, 18000,   0,  0, 100, -2.0); // Side Focus
+setpre(17,  100,   0,   0,   0,  0.0,  0.0,  0, 12.0, 1,   0, 18000,   0,  1, 100,  0.0); // Mono Reference
+
+// Controls nudged by VARY: Width, Stereoize, Position, MonoBass, MidGain, SideGain
+ui_rand[0]=1;ui_rand[1]=2;ui_rand[2]=3;ui_rand[3]=4;ui_rand[4]=5;ui_rand[5]=6;
+
+function snapshot() local(i)(i=0;loop(NUMP,ab[i]=slider(i+1);i+=1;);abPreset=preset;undoValid=1;);
+function swapab() local(i,t)(undoValid?(i=0;loop(NUMP,t=slider(i+1);slider(i+1)=ab[i];ab[i]=t;i+=1;);t=preset;preset=abPreset;abPreset=t;sliderchange(-1);););
+function loadpreset(k) local(i)(snapshot();i=0;loop(NUMP,slider(i+1)=k<0?def[i]:pre[k*NUMP+i];i+=1;);preset=k;sliderchange(-1););
+
+@serialize
+file_var(0,preset);file_var(0,undoValid);file_var(0,abPreset);file_mem(0,ab,NUMP);file_var(0,ui_lang);
+
+@block
+sr=max(8000,srate);
+lastSR!=sr?(
+ memset(bufL,0,2*N);wr=0;hp_z1=hp_z2=sideLP=0;
+ ap_x1=ap_y1=ap_x2=ap_y2=ap_x3=ap_y3=ap_x4=ap_y4=ap_x5=ap_y5=ap_x6=ap_y6=0;
+ midPow=sidePow=sumLL=sumRR=sumLR=0;safeS=1;midS=sideS=1;sterS=0;
+ leftS=rightS=haasS=crossS=posS=monoS=0;delayS=0;lastSR=sr;
+);
+gainSlew=1-exp(-1/(sr*.012));
+sa=1-exp(-1/(sr*.12));
+lpA=1-exp(-2*$pi*min(slider11,sr*.45)/sr);
+delayTarget=clamp(slider8*.001*sr,3,N-4);delayS<=0?delayS=delayTarget;
+midTarget=exp(slider5*opt_db2ln);
+sideTarget=exp(slider6*opt_db2ln)*slider1*.01;
+opt_sterT=slider2*.0085; // 0..0.85 mono-compatible all-pass spread
+
+// 2nd-order Butterworth HPF for crisp Mono Bass (12 dB/oct)
+opt_useBass=slider4>0;
+opt_useBass ? (
+ opt_fc=clamp(slider4,10,sr*.45);
+ opt_w0=2*$pi*opt_fc/sr; opt_cw=cos(opt_w0); opt_sw=sin(opt_w0);
+ opt_al=opt_sw/(2*0.70710678); opt_inv=1/(1+opt_al);
+ hp_b0=((1+opt_cw)*.5)*opt_inv; hp_b1=-(1+opt_cw)*opt_inv; hp_b2=hp_b0;
+ hp_a1=(-2*opt_cw)*opt_inv; hp_a2=(1-opt_al)*opt_inv;
+);
+
+// 6-stage All-Pass cascade coefficients for Mono-Compatible Stereoizer
+t1=tan($pi*min(180,sr*.42)/sr);  ap_a1=(t1-1)/(t1+1);
+t2=tan($pi*min(420,sr*.42)/sr);  ap_a2=(t2-1)/(t2+1);
+t3=tan($pi*min(980,sr*.42)/sr);  ap_a3=(t3-1)/(t3+1);
+t4=tan($pi*min(2200,sr*.42)/sr); ap_a4=(t4-1)/(t4+1);
+t5=tan($pi*min(4800,sr*.42)/sr); ap_a5=(t5-1)/(t5+1);
+t6=tan($pi*min(9500,sr*.42)/sr); ap_a6=(t6-1)/(t6+1);
+
+meterA=1-exp(-1/(sr*.22)); opt_mDec=1-meterA;
+opt_haasT=slider10*.01; opt_isR=slider9>=.5;
+opt_useLP=slider11<17999; opt_safeAmt=slider12*.01;
+opt_crossT=slider7*.01; opt_posT=slider3*.01;
+opt_mixT=slider14*.01; opt_outT=exp(slider15*opt_db2ln);
+opt_monoT=slider13>=.5?1:0; opt_uiStep=max(1,floor(sr/3000));
+corr=clamp(sumLR/sqrt(max(.000000001,sumLL*sumRR)),-1,1);
+
+@sample
+inL=spl0;inR=spl1;
+bufL[wr]=inL;bufR[wr]=inR;
+delayS+=(delayTarget-delayS)*gainSlew;
+haasS+=(opt_haasT-haasS)*gainSlew;
+leftS+=((opt_isR?0:haasS)-leftS)*gainSlew;
+rightS+=((opt_isR?haasS:0)-rightS)*gainSlew;
+
+leftS>0.00001 ? (
+ opt_p=wr-delayS; opt_p<0?opt_p+=N; opt_j=floor(opt_p); opt_f=opt_p-opt_j; opt_k=(opt_j+1)&opt_NM;
+ aL=inL*(1-leftS)+(bufL[opt_j]+(bufL[opt_k]-bufL[opt_j])*opt_f)*leftS;
+) : (aL=inL;);
+rightS>0.00001 ? (
+ opt_p=wr-delayS; opt_p<0?opt_p+=N; opt_j=floor(opt_p); opt_f=opt_p-opt_j; opt_k=(opt_j+1)&opt_NM;
+ aR=inR*(1-rightS)+(bufR[opt_j]+(bufR[opt_k]-bufR[opt_j])*opt_f)*rightS;
+) : (aR=inR;);
+wr=(wr+1)&opt_NM;
+
+// Mid/Side encode
+mid=(aL+aR)*.5; side=(aL-aR)*.5;
+
+// 6-stage All-Pass Mono-Compatible Stereoizer (always warm for click-free automation)
+ap_v=mid;
+ap_y=ap_a1*ap_v+ap_x1-ap_a1*ap_y1; ap_x1=ap_v; ap_y1=ap_y; ap_v=ap_y;
+ap_y=ap_a2*ap_v+ap_x2-ap_a2*ap_y2; ap_x2=ap_v; ap_y2=ap_y; ap_v=ap_y;
+ap_y=ap_a3*ap_v+ap_x3-ap_a3*ap_y3; ap_x3=ap_v; ap_y3=ap_y; ap_v=ap_y;
+ap_y=ap_a4*ap_v+ap_x4-ap_a4*ap_y4; ap_x4=ap_v; ap_y4=ap_y; ap_v=ap_y;
+ap_y=ap_a5*ap_v+ap_x5-ap_a5*ap_y5; ap_x5=ap_v; ap_y5=ap_y; ap_v=ap_y;
+ap_y=ap_a6*ap_v+ap_x6-ap_a6*ap_y6; ap_x6=ap_v; ap_y6=ap_y;
+sterS+=(opt_sterT-sterS)*gainSlew;
+side+=ap_y*sterS;
+
+// Mono Bass 12 dB/oct HPF on Side
+opt_useBass ? (
+ hp_y=hp_b0*side+hp_z1;
+ hp_z1=hp_b1*side-hp_a1*hp_y+hp_z2;
+ hp_z2=hp_b2*side-hp_a2*hp_y;
+ side=hp_y;
+) : (hp_z1=hp_z2=0;);
+
+// Side Low-Pass
+opt_useLP ? (sideLP+=(side-sideLP)*lpA; side=sideLP;) : (sideLP=side;);
+
+// Width, Mid Gain & Side Gain
+midS+=(midTarget-midS)*gainSlew; sideS+=(sideTarget-sideS)*gainSlew;
+mid*=midS; side*=sideS;
+
+// Stereo Safety dynamic Side limiter (0% by default so it never fights Width)
+midPow+=(mid*mid-midPow)*sa; sidePow+=(side*side-sidePow)*sa;
+opt_safeAmt>0 ? (
+ lim=min(1,sqrt((midPow+.000000001)/(sidePow+.000000001))*1.25);
+ safeS+=((1-opt_safeAmt*(1-lim))-safeS)*sa;
+) : (safeS+=(1-safeS)*sa;);
+side*=safeS;
+
+// Mid/Side decode + Crossfeed + Position balance
+aL=mid+side; aR=mid-side;
+crossS+=(opt_crossT-crossS)*gainSlew; posS+=(opt_posT-posS)*gainSlew;
+wetL=((1-crossS)*aL+crossS*aR)*(1-max(0,posS));
+wetR=((1-crossS)*aR+crossS*aL)*(1+min(0,posS));
+
+// Dry/Wet Mix & Output Gain
+mixS+=(opt_mixT-mixS)*gainSlew; outS+=(opt_outT-outS)*gainSlew;
+spl0=((1-mixS)*inL+mixS*wetL)*outS;
+spl1=((1-mixS)*inR+mixS*wetR)*outS;
+
+// Mono Check (post-Mix, always works even at Mix=0%)
+monoS+=(opt_monoT-monoS)*gainSlew;
+monoS>0.00001 ? (mono=(spl0+spl1)*.5; spl0+=(mono-spl0)*monoS; spl1+=(mono-spl1)*monoS;);
+
+sumLL+=(spl0*spl0-sumLL)*sa; sumRR+=(spl1*spl1-sumRR)*sa; sumLR+=(spl0*spl1-sumLR)*sa;
+meterIn=max(max(abs(inL),abs(inR)),meterIn*opt_mDec);
+meterWet=max(max(abs(wetL),abs(wetR)),meterWet*opt_mDec);
+meterOut=max(max(abs(spl0),abs(spl1)),meterOut*opt_mDec);
+
+// Decimated output samples for the live vectorscope
+ui_tick+=1;ui_tick>=opt_uiStep?(ui_tick=0;ui_scopeL[ui_sw]=spl0;ui_scopeR[ui_sw]=spl1;ui_sw=(ui_sw+1)&255;);
+
+@gfx 1000 700
+function pname(k) (
+ ui_lang ? (
+  k==1?"Anchura":k==2?"Stereoize":k==3?"Posicion":k==4?"Graves mono":k==5?"Ganancia Mid":k==6?"Ganancia Side":k==7?"Crossfeed":k==8?"Retardo Haas":k==9?"Lado Haas":k==10?"Mezcla Haas":k==11?"Filtro Side":k==12?"Seg. estereo":k==13?"Check mono":k==14?"Mezcla":k==15?"Salida":"";
+ ) : (
+  k==1?"Width":k==2?"Stereoize":k==3?"Position":k==4?"Mono bass":k==5?"Mid gain":k==6?"Side gain":k==7?"Crossfeed":k==8?"Haas delay":k==9?"Haas side":k==10?"Haas mix":k==11?"Side low pass":k==12?"Stereo safety":k==13?"Mono check":k==14?"Mix":k==15?"Output":"";
+ );
+);
+function unit(k) (k==1?"%":k==2?"%":k==3?"%":k==4?"Hz":k==5?"dB":k==6?"dB":k==7?"%":k==8?"ms":k==9?"":k==10?"%":k==11?"Hz":k==12?"%":k==13?"":k==14?"%":k==15?"dB":"";);
+function hintstr(k) (
+ ui_lang ? (
+  k==1?"Anchura Mid/Side (0-300%). 0% = mono, 100% = original. En pistas mono usa Stereoize.":
+  k==2?"Crea estereo real 100% compatible con mono (funciona incluso en pistas mono).":
+  k==3?"Balance estereo por atenuacion; reduce el canal opuesto sin amplificar.":
+  k==4?"Filtro pasa-altos 12 dB/oct en Side para mantener los graves en el centro. 0 = off.":
+  k==5?"Nivel del centro (Mid) en dB.":
+  k==6?"Nivel de los lados (Side) en dB.":
+  k==7?"Mezcla simetrica L/R para cohesion natural en audifonos o escena.":
+  k==8?"Retardo Haas de un canal (1-30 ms); puede colorear al sumar en mono.":
+  k==9?"Elige el canal retardado en Haas: Izquierdo o Derecho.":
+  k==10?"Cantidad de retardo Haas; 100% = efecto Haas puro sin comb-filter en estereo.":
+  k==11?"Filtro pasa-bajos en Side para suavizar agudos laterales; 18000 Hz = bypass.":
+  k==12?"Limita exceso de Side frente a Mid para proteger mono. 0% de fabrica (no frena Anchura).":
+  k==13?"Suma la salida a mono para revisar fase, incluso con Mezcla = 0%.":
+  k==14?"Mezcla Dry/Wet (100% de fabrica). En 0% el efecto esta en bypass.":
+  k==15?"Ganancia final de salida. Vigila el medidor OUT.":
+  k==99?"Pad 2D: X = Posicion, Y = Anchura (0-300%). Clic derecho restaura 0% / 100%.":
+  "Arrastra para editar; Ctrl = fino; clic derecho = reset.";
+ ) : (
+  k==1?"Mid/Side stereo width (0-300%). 0% = mono, 100% = original. On mono tracks, use Stereoize.":
+  k==2?"100% mono-compatible stereoizer (creates real stereo width even on mono tracks).":
+  k==3?"Attenuation-only stereo balance; reduces the opposite channel without boosting.":
+  k==4?"12 dB/oct high-pass on Side to keep sub/bass centered. 0 Hz = off.":
+  k==5?"Center (Mid) level in dB.":
+  k==6?"Stereo side (Side) level in dB.":
+  k==7?"Symmetrical L/R blend for natural headphone or stage cohesion.":
+  k==8?"Single-channel Haas delay (1-30 ms); check mono compatibility.":
+  k==9?"Selects which channel receives the Haas delay: Left or Right.":
+  k==10?"Haas delay blend; 100% = pure precedence delay with zero stereo comb filtering.":
+  k==11?"Side channel low-pass filter to warm/tame side highs; 18000 Hz = bypass.":
+  k==12?"Dynamically tames excessive Side energy for mono safety. 0% by default (never fights Width).":
+  k==13?"Sums output to mono for phase checks, even when Mix = 0%.":
+  k==14?"Dry/Wet blend (100% by default). At 0% processing is bypassed.":
+  k==15?"Final output trim. Watch the OUT peak meter.":
+  k==99?"2D Pad: X = Position, Y = Width (0-300%). Right-click resets to 0% / 100%.":
+  "Drag to edit; Ctrl = fine; right-click = reset.";
+ );
+);
+function ptitle(k) (
+ k==0?"Natural Stage":k==1?"Focused Vocal":k==2?"Mono to Stereo":k==3?"Wide Chorus":
+ k==4?"Ultra Panorama":k==5?"Shoegaze Wall":k==6?"Mono Bass Club":k==7?"Soft Crossfeed":
+ k==8?"Haas Left":k==9?"Haas Right":k==10?"Dream Stereo":k==11?"Airy Sides":
+ k==12?"Distant Stage":k==13?"Tight Center":k==14?"Master Polish":k==15?"Mono Safe Wide":
+ k==16?"Side Focus":k==17?"Mono Reference":(ui_lang?"Personalizado / Neutro":"Custom / Neutral");
+);
+function ui_discrete(k) (k==9||k==13;);
+function ui_choices(k) (ui_lang?(k==9?"Izquierdo|Derecho":k==13?"Estereo|Mono":""):(k==9?"Left|Right":k==13?"Stereo|Mono":""););
+function ui_value(k) local(v)(
+ v=slider(k);
+ k==9?(ui_lang?(v<.5?"Izquierdo":"Derecho"):(v<.5?"Left":"Right");):
+ k==13?(ui_lang?(v<.5?"Estereo":"Mono"):(v<.5?"Stereo":"Mono");):
+ (stepMem[k-1]<1?sprintf(#ui_val,"%.1f %s",v,unit(k)):sprintf(#ui_val,"%.0f %s",v,unit(k));#ui_val;);
+);
+function ui_ac(a)(gfx_set(0.46,0.85,0.71,a););
+
+function ui_col(r,g,b,a)(gfx_set(r,g,b,a););
+function ui_box(x,y,w,h)(gfx_rect(ui_ox+x*ui_s,ui_oy+y*ui_s,w*ui_s,h*ui_s););
+function ui_line(x,y,x2,y2)(gfx_line(ui_ox+x*ui_s,ui_oy+y*ui_s,ui_ox+x2*ui_s,ui_oy+y2*ui_s,1););
+function ui_dot(x,y,r,f)(gfx_circle(ui_ox+x*ui_s,ui_oy+y*ui_s,max(.5,r*ui_s),f,1););
+function ui_txt(x,y,str,sz)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_center(x,y,str,sz) local(tw,th)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_measurestr(str,tw,th);gfx_x=ui_ox+x*ui_s-tw*.5;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_hit(x,y,w,h)(ui_mx>=x&&ui_mx<x+w&&ui_my>=y&&ui_my<y+h;);
+function ui_button(x,y,w,h,str,sel) local(over)(over=ui_hit(x,y,w,h);ui_col(.13+over*.05,.15+over*.05,.19+over*.05,1);ui_box(x,y,w,h);sel?(ui_ac(.22);ui_box(x,y,w,h);ui_ac(1);ui_box(x,y+h-2,w,2););ui_ac(sel?1:.85);ui_center(x+w*.5,y+(h-15)*.5,str,13);ui_click&&over;);
+function ui_change(k,v) local(lo,hi,st,q)(lo=loMem[k-1];hi=hiMem[k-1];st=stepMem[k-1];q=clamp(lo+floor((v-lo)/st+.5)*st,lo,hi);abs(q-slider(k))>.00000001?(slider(k)=q;sliderchange(2^(k-1));slider_automate(2^(k-1));preset=-1;););
+function ui_end(k)(slider_automate(2^(k-1),1););
+function ui_once(k,v)(snapshot();ui_change(k,v);ui_end(k););
+function ui_adjust(k,x,y,w,h) local(over,v,lo,hi)(over=ui_hit(x,y,w,h);lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);over?ui_hover=k;ui_click&&over?(snapshot();ui_active=k;ui_y0=ui_my;ui_v0=v;);ui_down&&ui_active==k?ui_change(k,ui_v0+(ui_y0-ui_my)*(hi-lo)/((mouse_cap&4)?850:170));ui_rclick&&over?ui_once(k,def[k-1]);over&&mouse_wheel!=0?(ui_once(k,v+(mouse_wheel>0?1:-1)*stepMem[k-1]*((mouse_cap&4)?1:max(1,floor((hi-lo)/stepMem[k-1]/80))));mouse_wheel=0;););
+function ui_knob(k,x,y,w,h) local(v,z,theta,j,ang,cx,cy,r,over)(
+ over=ui_hit(x,y,w,h);v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);cx=x+w*.5;cy=y+68;r=34;
+ ui_col(.11,.13,.17,1);ui_box(x,y,w,h);over?(ui_ac(.12);ui_box(x,y,w,h););ui_col(.79,.81,.85,1);ui_center(cx,y+10,pname(k),14);
+ ui_col(.20,.23,.29,1);j=0;loop(42,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_ac(.95);j=0;loop(floor(z*41)+1,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_col(.075,.09,.12,1);ui_dot(cx,cy,r,1);ui_col(.24,.27,.32,1);ui_dot(cx,cy,r,0);theta=-2.35+z*4.7;ui_ac(1);ui_line(cx+sin(theta)*17,cy-cos(theta)*17,cx+sin(theta)*29,cy-cos(theta)*29);ui_dot(cx+sin(theta)*29,cy-cos(theta)*29,2,1);
+ ui_ac(1);ui_center(cx,y+115,ui_value(k),15);ui_adjust(k,x,y,w,h);
+);
+function ui_choice(k,x,y,w,h) local(over,sel,n,v)(
+ over=ui_hit(x,y,w,h);over?ui_hover=k;ui_col(.11,.13,.17,1);ui_box(x,y,w,h);ui_col(.79,.81,.85,1);ui_center(x+w*.5,y+10,pname(k),14);v=slider(k);n=hiMem[k-1]-loMem[k-1]+1;
+ n==2?(ui_button(x+10,y+39,w-20,56,ui_value(k),v>=.5)?ui_once(k,v>=.5?0:1);):(
+ ui_button(x+10,y+39,w-20,56,ui_value(k),1)?(gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+(y+97)*ui_s;sel=gfx_showmenu(ui_choices(k));sel>0?ui_once(k,loMem[k-1]+sel-1);););
+ ui_col(.54,.59,.66,1);ui_center(x+w*.5,y+109,ui_lang?(n==2?"Click para alternar":"Click para elegir"):(n==2?"Click to toggle":"Click to choose"),11);ui_rclick&&over?ui_once(k,def[k-1]);
+);
+function ui_control(k,x,y,w,h)(ui_discrete(k)?ui_choice(k,x,y,w,h):ui_knob(k,x,y,w,h););
+function ui_meter(x,y,w,label,v) local(db,t)(db=20*log(max(.000000001,v))/log(10);t=clamp((db+60)/60,0,1);ui_col(.65,.69,.75,1);ui_txt(x,y,label,12);sprintf(#ui_m,"%.1f dB",db);ui_txt(x+w-72,y,#ui_m,12);ui_col(.18,.21,.26,1);ui_box(x,y+19,w,8);db>0?ui_col(1,.32,.24,1):ui_ac(.95);ui_box(x,y+19,w*t,8););
+function ui_fader(k,x,y,w) local(v,z,over,warn)(
+ v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);over=ui_hit(x,y,w,39);over?ui_hover=k;
+ warn=(k==14&&v<5);
+ warn?ui_col(1,.68,.25,1):ui_col(.73,.76,.81,1);ui_txt(x,y,warn?(ui_lang?"Mezcla (DRY)":"Mix (DRY)"):pname(k),12);
+ warn?ui_col(1,.68,.25,1):ui_ac(1);ui_txt(x+w-68,y,ui_value(k),12);
+ ui_col(.18,.21,.26,1);ui_box(x,y+20,w,9);warn?ui_col(1,.68,.25,.9):ui_ac(.85);ui_box(x,y+20,w*z,9);
+ ui_click&&over?(snapshot();ui_active=k;);ui_down&&ui_active==k?ui_change(k,loMem[k-1]+clamp((ui_mx-x)/w,0,1)*(hiMem[k-1]-loMem[k-1]));ui_rclick&&over?ui_once(k,def[k-1]);
+);
+function ui_store() local(i)(i=0;loop(NUMP,ui_compare[i]=slider(i+1);i+=1;);ui_cp=preset;ui_cv=1;);
+function ui_swap() local(i,t)(ui_cv?(snapshot();i=0;loop(NUMP,t=slider(i+1);slider(i+1)=ui_compare[i];ui_compare[i]=t;i+=1;);t=preset;preset=ui_cp;ui_cp=t;sliderchange(-1);):ui_store(););
+function ui_random() local(i,k,lo,hi,v)(snapshot();i=0;loop(6,k=ui_rand[i];lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);v=clamp(v+(rand(1)-.5)*.22*(hi-lo),lo,hi);ui_change(k,v);ui_end(k);i+=1;);sliderchange(-1););
+function ui_grid(x,y,w,h) local(j)(ui_col(.07,.09,.12,1);ui_box(x,y,w,h);ui_col(.20,.24,.30,.65);j=1;loop(7,ui_line(x+j*w/8,y,x+j*w/8,y+h);j+=1;);j=1;loop(4,ui_line(x,y+j*h/5,x+w,y+j*h/5);j+=1;););
+
+function ui_visual() local(j,x,y,l,r,m,s,v,px,py,over,safeDB,refY)(
+ // True-proportion polar Lissajous vectorscope with +/-45 deg L/R guides
+ ui_grid(38,159,590,244);
+ ui_col(.30,.42,.47,.75);
+ ui_line(333,168,333,394); ui_line(48,281,618,281);
+ ui_col(.30,.42,.47,.45);
+ ui_line(225,173,441,389); ui_line(441,173,225,389); // 45-degree L / R diagonals
+ j=1;loop(3,ui_dot(333,281,j*36,0);j+=1;);
+ ui_col(.67,.74,.78,1);ui_txt(214,167,"L",12);ui_txt(444,167,"R",12);
+ ui_center(333,167,ui_lang?"MID (MONO)":"MID (MONO)",11);
+ ui_txt(49,266,ui_lang?"SIDE":"SIDE",11);ui_txt(588,266,ui_lang?"SIDE":"SIDE",11);
+ j=0;loop(256,
+  l=ui_scopeL[(ui_sw+j)%256]; r=ui_scopeR[(ui_sw+j)%256];
+  m=(l+r)*.5; s=(r-l)*.5;
+  v=max(max(.03,meterOut),max(abs(m),abs(s)));
+  x=333+clamp(s/v,-1,1)*165; y=281-clamp(m/v,-1,1)*108;
+  ui_ac(.17+.72*j/255); ui_dot(x,y,1.9,1);
+  j+=1;
+ );
+
+ // Correlation meter + 1-click Mono Check button + Safety indicator
+ ui_col(.64,.71,.76,1);ui_txt(650,159,ui_lang?"CORRELACION / FASE":"CORRELATION / PHASE",12);
+ safeS<0.99?(
+  safeDB=20*log(max(.001,safeS))/log(10);
+  sprintf(#ui_sf,ui_lang?"SEG %.1f dB":"SAFE %.1f dB",safeDB);
+  ui_col(1,.68,.25,1); ui_txt(855,159,#ui_sf,11);
+ );
+ ui_col(.20,.24,.29,1);ui_box(650,181,292,12);
+ ui_col(.71,.36,.35,1);ui_box(650,181,146,12);
+ ui_ac(.65);ui_box(796,181,146,12);
+ ui_col(.95,.95,.95,1);ui_box(650+clamp((corr+1)*.5,0,1)*288,178,4,18);
+ sprintf(#ui_g,"%+.2f",corr);ui_ac(1);ui_txt(650,203,#ui_g,20);
+ ui_button(786,200,156,28,ui_lang?(slider13>=.5?"MONO ACTIVO":"ESCUCHA MONO"):(slider13>=.5?"MONO ACTIVE":"MONO CHECK"),slider13>=.5)?ui_once(13,slider13>=.5?0:1);
+
+ // 2D Width (0..300%) / Position (-100..+100%) Pad with 100% reference line
+ ui_grid(650,240,292,150);
+ refY=390-(100/300)*150; // 100% Width reference line
+ ui_col(.45,.52,.58,.85);ui_line(796,240,796,390);
+ ui_col(.46,.85,.71,.45);ui_line(650,refY,942,refY);
+ px=650+(slider3+100)/200*292;
+ py=390-clamp(slider1/300,0,1)*150;
+ ui_ac(.95);ui_dot(px,py,9,0);ui_dot(px,py,4,1);
+ ui_col(.65,.71,.76,1);ui_txt(656,244,ui_lang?"PAD ANCHURA / POSICION":"WIDTH / POSITION PAD",11);
+ ui_col(.46,.85,.71,.75);ui_txt(908,refY-13,"100%",10);
+ ui_col(.65,.71,.76,1);ui_txt(655,392,"L",10);ui_center(796,392,"C",10);ui_txt(931,392,"R",10);
+ over=ui_hit(650,240,292,150);over?ui_hover=99;
+ ui_click&&over?(snapshot();ui_active=99;);
+ ui_down&&ui_active==99?(ui_change(3,clamp((ui_mx-650)/292,0,1)*200-100);ui_change(1,clamp((390-ui_my)/150,0,1)*300););
+ ui_rclick&&over?(snapshot();ui_change(3,0);ui_change(1,100);ui_end(3);ui_end(1););
+);
+
+ui_s=max(.001,min(gfx_w/1000,gfx_h/700));ui_ox=(gfx_w-1000*ui_s)*.5;ui_oy=(gfx_h-700*ui_s)*.5;
+ui_mx=(mouse_x-ui_ox)/ui_s;ui_my=(mouse_y-ui_oy)/ui_s;ui_down=(mouse_cap&1)!=0;ui_rd=(mouse_cap&2)!=0;ui_click=ui_down&&!ui_last;ui_rclick=ui_rd&&!ui_lastR;ui_hover=0;
+!ui_down&&ui_active>0?(ui_active==99?(ui_end(1);ui_end(3);):ui_end(ui_active);ui_active=0;);
+
+ui_col(.045,.055,.075,1);gfx_rect(0,0,gfx_w,gfx_h);
+ui_ac(1);ui_txt(20,14,"HORIZON",33);
+ui_col(.58,.63,.71,1);ui_txt(22,52,ui_lang?"IMAGEN ESTEREO / v2.0 | ParanoidAudio":"STEREO IMAGING / v2.0| ParanoidAudio",12);
+
+ui_button(305,20,34,38,"<",0)?loadpreset(preset<0?NUMPRE-1:wrap(preset-1,NUMPRE));
+ui_button(343,20,240,38,ptitle(preset),0)?(
+ gfx_x=ui_ox+343*ui_s;gfx_y=ui_oy+59*ui_s;
+ ui_pick=gfx_showmenu("Natural Stage|Focused Vocal|Mono to Stereo|Wide Chorus|Ultra Panorama|Shoegaze Wall|Mono Bass Club|Soft Crossfeed|Haas Left|Haas Right|Dream Stereo|Airy Sides|Distant Stage|Tight Center|Master Polish|Mono Safe Wide|Side Focus|Mono Reference");
+ ui_pick>0&&ui_pick<=NUMPRE?loadpreset(ui_pick-1);
+);
+ui_button(587,20,34,38,">",0)?loadpreset(preset<0?0:wrap(preset+1,NUMPRE));
+ui_button(631,20,67,38,ui_lang?"FIJAR A":"STORE A",ui_cv)?ui_store();
+ui_button(702,20,52,38,"A/B",ui_cv)?ui_swap();
+ui_button(758,20,60,38,ui_lang?"VOLVER":"UNDO",undoValid)?swapab();
+ui_button(822,20,76,38,ui_lang?"VARIAR":"VARY",0)?ui_random();
+ui_button(902,20,78,38,"INIT",0)?loadpreset(-1);
+
+ui_button(20,83,194,34,ui_lang?"ESCENA":"STAGE",ui_page==0)?ui_page=0;
+ui_button(221,83,194,34,ui_lang?"ESPACIO / SEG.":"SPACE / SAFETY",ui_page==1)?ui_page=1;
+ui_button(422,83,194,34,"MONITOR",ui_page==2)?ui_page=2;
+ui_button(623,83,142,34,ui_lang?(native?"OCULTAR PAR.":"PAR. HOST"):(native?"HIDE PARAMS":"HOST PARAMS"),native)?(native=!native;slider_show(-1,native););
+ui_button(772,83,116,34,ui_lang?"? AYUDA":"? HELP",ui_page==3)?ui_page=3;
+ui_button(895,83,41,34,"EN",ui_lang==0)?ui_lang=0;
+ui_button(939,83,41,34,"ES",ui_lang==1)?ui_lang=1;
+
+ui_col(.095,.115,.15,1);ui_box(20,127,960,295);
+ui_ac(1);ui_txt(38,136,ui_page==3?(ui_lang?"GUIA RAPIDA Y ATAJOS":"QUICK GUIDE & SHORTCUTS"):(ui_lang?"ESCENA ESTEREO EN VIVO":"LIVE STEREO STAGE"),13);
+ui_page==3?(
+ ui_col(.79,.82,.87,1);
+ ui_lang ? (
+  ui_txt(42,169,"Arrastra verticalmente los knobs. Ctrl = ajuste fino; rueda = pasos.",18);
+  ui_txt(42,203,"Clic derecho restaura cualquier control (o el pad 2D) a su valor inicial.",16);
+  ui_txt(42,235,"Pistas MONO: sube Stereoize para abrir estereo 100% compatible con mono.",16);
+  ui_txt(42,267,"Pistas ESTEREO: ajusta Anchura (0-300%) y Graves mono (12 dB/oct).",16);
+  ui_txt(42,299,"FIJAR A / A/B compara dos ajustes; VOLVER deshace; INIT deja Mezcla al 100%.",16);
+  ui_txt(42,331,"Seg. estereo inicia en 0% para no frenar Anchura; subelo si buscas limite mono.",16);
+  ui_txt(42,363,"Pulsa ESCUCHA MONO en el panel de correlacion para comprobar fase al instante.",16);
+ ) : (
+  ui_txt(42,169,"Drag knobs vertically. Hold Ctrl for fine control; scroll wheel steps.",18);
+  ui_txt(42,203,"Right-click any control (or the 2D pad) to reset it to default.",16);
+  ui_txt(42,235,"MONO tracks: raise Stereoize for 100% mono-compatible stereo width.",16);
+  ui_txt(42,267,"STEREO tracks: shape Width (0-300%) and anchor low end with Mono bass.",16);
+  ui_txt(42,299,"STORE A / A/B compares two states; UNDO reverts; INIT sets Mix to 100%.",16);
+  ui_txt(42,331,"Stereo safety defaults to 0% so it never fights Width; raise for mono protection.",16);
+  ui_txt(42,363,"Click MONO CHECK next to the correlation meter for instant mono audition.",16);
+ );
+):ui_visual();
+
+ui_page==0?(
+ ui_control(1,20,432,152,140);
+ ui_control(2,180,432,152,140);
+ ui_control(3,340,432,152,140);
+ ui_control(4,500,432,152,140);
+ ui_control(5,660,432,152,140);
+ ui_control(6,820,432,152,140);
+):ui_page==1?(
+ ui_control(7,20,432,152,140);
+ ui_control(8,180,432,152,140);
+ ui_control(9,340,432,152,140);
+ ui_control(10,500,432,152,140);
+ ui_control(11,660,432,152,140);
+ ui_control(12,820,432,152,140);
+):ui_page==2?(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,445,ui_lang?"FLUJO DE SENAL":"SIGNAL FLOW",14);
+ ui_meter(38,477,280,ui_lang?"ENTRADA":"INPUT",meterIn);
+ ui_meter(360,477,280,ui_lang?"PROCESADA":"WET",meterWet);
+ ui_meter(682,477,280,ui_lang?"SALIDA":"OUTPUT",meterOut);
+ ui_col(.65,.69,.75,1);
+ sprintf(#ui_stat,ui_lang?"Frecuencia: %.0f Hz  |  Tempo: %.1f BPM  |  Latencia: 0 muestras  |  Medidores de pico":"Sample rate: %.0f Hz  |  Tempo: %.1f BPM  |  Latency: 0 samples  |  Peak meters",srate,tempo);
+ ui_txt(38,535,#ui_stat,14);
+):(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,448,ui_lang?"USO RAPIDO":"QUICK START",16);
+ ui_col(.75,.79,.83,1);
+ ui_txt(38,482,ui_lang?"1. Mueve Anchura o Stereoize.  2. Ancla graves con Graves mono.  3. Revisa en Mono.":"1. Turn Width or Stereoize.  2. Anchor lows with Mono bass.  3. Check in Mono.",16);
+ ui_txt(38,516,ui_lang?"Mezcla arranca al 100% y siempre esta visible abajo junto a Salida.":"Mix starts at 100% and stays visible below alongside Output.",16);
+);
+
+ui_col(.095,.115,.15,1);ui_box(20,585,960,65);
+ui_meter(34,601,170,"IN",meterIn);
+ui_meter(221,601,170,"WET",meterWet);
+ui_meter(408,601,170,"OUT",meterOut);
+ui_fader(14,601,601,175);
+ui_fader(15,791,601,175);
+
+ui_col(.095,.115,.15,1);ui_box(20,658,960,29);
+ui_ac(.9);ui_txt(30,665,ui_hover>0?hintstr(ui_hover):(ui_lang?"Arrastra knobs | Ctrl: fino | Clic derecho: reset | EN/ES arriba":"Drag knobs | Ctrl: fine | Right-click: reset | EN/ES top right"),12);
+ui_last=ui_down;ui_lastR=ui_rd;

@@ -1,0 +1,423 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:MOSAIC - Microloop Studio
+// MOSAIC v1.0 | Independent stereo microloop JSFX for REAPER
+tags: microloop studio stereo
+options:maxmem=4000000
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:0<0,1,1>Mode
+slider2:0<0,1,1>Hold
+slider3:1<0,1,1>Sync
+slider4:1<0,7,1>Division
+slider5:180<20,2000,1>Length ms
+slider6:4<1,16,1>Repeats
+slider7:2<1,8,1>Rest
+slider8:0<0,2,1>Direction
+slider9:0<-12,12,1>Speed st
+slider10:100<20,100,1>Gate %
+slider11:8<2,30,1>Fade ms
+slider12:100<0,150,1>Width %
+slider13:0<0,100,1>Mix %
+slider14:0<-24,6,0.1>Output dB
+
+@init
+ext_noinit=1;ext_tail_size=-1;slider_show(-1,0);preset=-1;undoValid=0;lastDown=0;active=0;meterIn=0;meterOut=0;meterWet=0;native=0;
+function clamp(v,lo,hi) (max(lo,min(hi,v)););
+function wrap(v,n) (v-floor(v/n)*n;);
+function readlin(base,n,pos) local(p,j,f,k) (
+ p=wrap(pos,n); j=floor(p); f=p-j; k=j+1; k>=n?k=0;
+ base[j]+(base[k]-base[j])*f;
+);
+opt_db2ln=log(10)*0.05; opt_NM=1048575; opt_invCapFade=1; opt_capHi=0;
+function dbgain(db) (exp(db*opt_db2ln));
+N=1048576;bufL=0;bufR=N;wr=0;available=0;lastSR=0;mixS=0;outS=1;loopOn=0;pos=0;count=0;waited=0;engage=0;capStart=0;capLen=0;capFade=0;lastPlaying=0;expectedPos=0;
+function div8(v)(v==0?.25:v==1?.5:v==2?1:v==3?2:v==4?4:v==5?.75:v==6?1/3:1.5;);
+function beginloop() (capLen=wantLen;capFade=min(floor(capLen*.24),wantFade);opt_invCapFade=1/max(1,capFade);capStart=wr-capLen-capFade-3;opt_capHi=capStart+capLen+capFade-1;pos=0;count=0;capDir=floor(slider8);capRate=exp(slider9*0.05776226504666211);loopOn=1;);
+
+pre=3000000;def=pre+168;loMem=def+14;hiMem=loMem+14;stepMem=hiMem+14;ab=stepMem+14;
+pre[0]=0;pre[1]=0;pre[2]=1;pre[3]=1;pre[4]=180;pre[5]=2;pre[6]=4;pre[7]=0;pre[8]=0;pre[9]=100;pre[10]=8;pre[11]=100;pre[12]=35;pre[13]=0;
+pre[14]=0;pre[15]=0;pre[16]=1;pre[17]=1;pre[18]=180;pre[19]=5;pre[20]=2;pre[21]=0;pre[22]=0;pre[23]=72;pre[24]=8;pre[25]=100;pre[26]=65;pre[27]=0;
+pre[28]=0;pre[29]=0;pre[30]=1;pre[31]=0;pre[32]=180;pre[33]=8;pre[34]=2;pre[35]=0;pre[36]=0;pre[37]=65;pre[38]=8;pre[39]=100;pre[40]=75;pre[41]=0;
+pre[42]=0;pre[43]=0;pre[44]=1;pre[45]=2;pre[46]=180;pre[47]=4;pre[48]=2;pre[49]=1;pre[50]=0;pre[51]=100;pre[52]=8;pre[53]=100;pre[54]=58;pre[55]=0;
+pre[56]=0;pre[57]=0;pre[58]=1;pre[59]=2;pre[60]=180;pre[61]=3;pre[62]=2;pre[63]=2;pre[64]=0;pre[65]=100;pre[66]=8;pre[67]=100;pre[68]=55;pre[69]=0;
+pre[70]=0;pre[71]=0;pre[72]=0;pre[73]=1;pre[74]=530;pre[75]=4;pre[76]=2;pre[77]=0;pre[78]=-5;pre[79]=100;pre[80]=20;pre[81]=100;pre[82]=40;pre[83]=0;
+pre[84]=0;pre[85]=0;pre[86]=1;pre[87]=1;pre[88]=180;pre[89]=6;pre[90]=2;pre[91]=0;pre[92]=12;pre[93]=100;pre[94]=8;pre[95]=100;pre[96]=50;pre[97]=0;
+pre[98]=0;pre[99]=0;pre[100]=1;pre[101]=0;pre[102]=180;pre[103]=4;pre[104]=2;pre[105]=0;pre[106]=-12;pre[107]=100;pre[108]=12;pre[109]=100;pre[110]=55;pre[111]=0;
+pre[112]=0;pre[113]=0;pre[114]=1;pre[115]=6;pre[116]=180;pre[117]=8;pre[118]=2;pre[119]=0;pre[120]=0;pre[121]=48;pre[122]=8;pre[123]=100;pre[124]=80;pre[125]=0;
+pre[126]=0;pre[127]=0;pre[128]=1;pre[129]=5;pre[130]=180;pre[131]=4;pre[132]=3;pre[133]=2;pre[134]=0;pre[135]=100;pre[136]=8;pre[137]=100;pre[138]=45;pre[139]=0;
+pre[140]=1;pre[141]=0;pre[142]=0;pre[143]=1;pre[144]=250;pre[145]=4;pre[146]=2;pre[147]=0;pre[148]=0;pre[149]=100;pre[150]=15;pre[151]=100;pre[152]=65;pre[153]=0;
+pre[154]=0;pre[155]=0;pre[156]=1;pre[157]=0;pre[158]=180;pre[159]=12;pre[160]=2;pre[161]=2;pre[162]=0;pre[163]=80;pre[164]=8;pre[165]=100;pre[166]=100;pre[167]=-5;
+def[0]=0;loMem[0]=0;hiMem[0]=1;stepMem[0]=1;
+def[1]=0;loMem[1]=0;hiMem[1]=1;stepMem[1]=1;
+def[2]=1;loMem[2]=0;hiMem[2]=1;stepMem[2]=1;
+def[3]=1;loMem[3]=0;hiMem[3]=7;stepMem[3]=1;
+def[4]=180;loMem[4]=20;hiMem[4]=2000;stepMem[4]=1;
+def[5]=4;loMem[5]=1;hiMem[5]=16;stepMem[5]=1;
+def[6]=2;loMem[6]=1;hiMem[6]=8;stepMem[6]=1;
+def[7]=0;loMem[7]=0;hiMem[7]=2;stepMem[7]=1;
+def[8]=0;loMem[8]=-12;hiMem[8]=12;stepMem[8]=1;
+def[9]=100;loMem[9]=20;hiMem[9]=100;stepMem[9]=1;
+def[10]=8;loMem[10]=2;hiMem[10]=30;stepMem[10]=1;
+def[11]=100;loMem[11]=0;hiMem[11]=150;stepMem[11]=1;
+def[12]=0;loMem[12]=0;hiMem[12]=100;stepMem[12]=1;
+def[13]=0;loMem[13]=-24;hiMem[13]=6;stepMem[13]=0.1;
+function snapshot() local(i)(i=0;loop(14,ab[i]=slider(i+1);i+=1;);abPreset=preset;undoValid=1;);
+function swapab() local(i,t)(undoValid?(i=0;loop(14,t=slider(i+1);slider(i+1)=ab[i];ab[i]=t;i+=1;);t=preset;preset=abPreset;abPreset=t;sliderchange(-1);););
+function loadpreset(k) local(i)(snapshot();i=0;loop(14,slider(i+1)=k<0?def[i]:k<12?pre[k*14+i]:ui_extra[(k-12)*14+i];i+=1;);preset=k;sliderchange(-1););
+
+// Separate UI memory for extended presets, A/B compare, and interface state.
+ui_extra=3001000;ui_compare=3001200;ui_rand=3001240;ui_page=0;ui_prev_page=0;ui_man_page=0;ui_lang=0;ui_cv=0;ui_active=0;ui_last=0;ui_lastR=0;
+ui_extra[0]=0;ui_extra[1]=0;ui_extra[2]=0;ui_extra[3]=1;ui_extra[4]=140;ui_extra[5]=3;ui_extra[6]=4;ui_extra[7]=0;ui_extra[8]=0;ui_extra[9]=86;ui_extra[10]=12;ui_extra[11]=100;ui_extra[12]=30;ui_extra[13]=0;ui_extra[14]=0;ui_extra[15]=0;ui_extra[16]=1;ui_extra[17]=6;ui_extra[18]=180;ui_extra[19]=8;ui_extra[20]=2;ui_extra[21]=0;ui_extra[22]=0;ui_extra[23]=58;ui_extra[24]=6;ui_extra[25]=100;ui_extra[26]=75;ui_extra[27]=0;ui_extra[28]=0;ui_extra[29]=0;ui_extra[30]=0;ui_extra[31]=0;ui_extra[32]=360;ui_extra[33]=5;ui_extra[34]=2;ui_extra[35]=0;ui_extra[36]=-7;ui_extra[37]=90;ui_extra[38]=12;ui_extra[39]=100;ui_extra[40]=55;ui_extra[41]=0;ui_extra[42]=0;ui_extra[43]=0;ui_extra[44]=1;ui_extra[45]=0;ui_extra[46]=180;ui_extra[47]=12;ui_extra[48]=2;ui_extra[49]=2;ui_extra[50]=0;ui_extra[51]=78;ui_extra[52]=12;ui_extra[53]=100;ui_extra[54]=70;ui_extra[55]=-5;ui_extra[56]=0;ui_extra[57]=0;ui_extra[58]=0;ui_extra[59]=2;ui_extra[60]=420;ui_extra[61]=3;ui_extra[62]=2;ui_extra[63]=1;ui_extra[64]=0;ui_extra[65]=95;ui_extra[66]=8;ui_extra[67]=100;ui_extra[68]=38;ui_extra[69]=0;ui_extra[70]=1;ui_extra[71]=0;ui_extra[72]=0;ui_extra[73]=1;ui_extra[74]=950;ui_extra[75]=4;ui_extra[76]=2;ui_extra[77]=2;ui_extra[78]=0;ui_extra[79]=100;ui_extra[80]=24;ui_extra[81]=100;ui_extra[82]=70;ui_extra[83]=0;
+ui_rand[0]=5;
+
+@serialize
+file_var(0,preset);file_var(0,undoValid);file_var(0,abPreset);file_mem(0,ab,14);file_var(0,ui_lang);
+
+@block
+sr=max(8000,srate);lastSR!=sr?(memset(bufL,0,2*N);wr=0;available=0;loopOn=0;waited=0;engage=0;lastSR=sr;);
+playing=(play_state&1)!=0;
+slider1<.5&&playing&&(!lastPlaying||abs(play_position-expectedPos)>.15)?(loopOn=0;engage=0;available=0;wr=0;waited=0;count=0;);
+lastPlaying=playing;expectedPos=play_position+samplesblock/sr;
+wantLen=clamp(floor((slider3>=.5?60/max(20,tempo)*div8(floor(slider4)):slider5*.001)*sr),32,N-65536);wantFade=clamp(floor(slider11*.001*sr),4,8192);need=wantLen+min(floor(wantLen*.24),wantFade)+4;
+modeManual=slider1>=.5;requested=modeManual?slider2>=.5:slider13>.01;gainSlew=1-exp(-1/(sr*.012));engA=1-exp(-1/(sr*.004));
+meterA=1-exp(-1/(sr*.22)); opt_mDec=1-meterA;
+opt_mixT=slider13*.01; opt_outT=exp(slider14*opt_db2ln);
+opt_widthS=slider12*.01; opt_useGate=slider10<99.9; opt_gateFrac=slider10*.01;
+opt_maxRep=floor(slider6); opt_restSmp=wantLen*slider7;
+
+@sample
+inL=spl0;inR=spl1;
+loopOn&&!requested?(loopOn=0;waited=0;);
+!loopOn&&engage<.001?(bufL[wr]=inL;bufR[wr]=inR;wr=(wr+1)&opt_NM;available=min(N-1,available+1);waited+=1;
+ requested&&available>=need&&(modeManual||waited>=opt_restSmp)?beginloop();
+);
+loopOn||engage>=.001?(
+ rev=capDir==1||(capDir==2&&(count&1));
+ p1=clamp(rev?opt_capHi-pos:capStart+pos,capStart,opt_capHi);
+ opt_p1=p1; opt_p1<0?opt_p1+=N; opt_p1<0?opt_p1+=N;
+ opt_j1=floor(opt_p1); opt_f1=opt_p1-opt_j1; opt_i1=opt_j1&opt_NM; opt_i1n=(opt_i1+1)&opt_NM;
+ aL=bufL[opt_i1]+(bufL[opt_i1n]-bufL[opt_i1])*opt_f1;
+ aR=bufR[opt_i1]+(bufR[opt_i1n]-bufR[opt_i1])*opt_f1;
+ count>0 && pos<capFade ? (
+  f=pos*opt_invCapFade; f=.5-.5*cos($pi*f);
+  prevRev=capDir==1||(capDir==2&&((count-1)&1));
+  capDir==2 ? (p2=prevRev?capStart+capFade+pos:capStart+capLen-1-pos;) : (p2=prevRev?capStart+capFade-1-pos:capStart+capLen+pos;);
+  p2=clamp(p2,capStart,opt_capHi);
+  opt_p2=p2; opt_p2<0?opt_p2+=N; opt_p2<0?opt_p2+=N;
+  opt_j2=floor(opt_p2); opt_f2=opt_p2-opt_j2; opt_i2=opt_j2&opt_NM; opt_i2n=(opt_i2+1)&opt_NM;
+  aL=aL*f+(bufL[opt_i2]+(bufL[opt_i2n]-bufL[opt_i2])*opt_f2)*(1-f);
+  aR=aR*f+(bufR[opt_i2]+(bufR[opt_i2n]-bufR[opt_i2])*opt_f2)*(1-f);
+ );
+ opt_useGate ? (
+  gateEnd=capLen*opt_gateFrac;
+  gate=clamp((gateEnd-pos)*opt_invCapFade,0,1)*clamp(pos*opt_invCapFade,0,1);
+ ) : (gate=1;);
+ mid=(aL+aR)*.5;side=(aL-aR)*.5*opt_widthS;holdL=(mid+side)*gate;holdR=(mid-side)*gate;
+ pos+=capRate;
+ pos>=capLen?(
+  pos-=capLen; pos>=capLen?pos=wrap(pos,capLen);
+  count+=1;loopOn&&!modeManual&&count>=opt_maxRep?(loopOn=0;waited=0;);
+ );
+);
+engage+=((loopOn?1:0)-engage)*engA;wetL=inL*(1-engage)+holdL*engage;wetR=inR*(1-engage)+holdR*engage;
+mixS+=(opt_mixT-mixS)*gainSlew;outS+=(opt_outT-outS)*gainSlew;
+spl0=((1-mixS)*inL+mixS*wetL)*outS;spl1=((1-mixS)*inR+mixS*wetR)*outS;
+meterIn=max(max(abs(inL),abs(inR)),meterIn*opt_mDec);meterWet=max(max(abs(wetL),abs(wetR)),meterWet*opt_mDec);meterOut=max(max(abs(spl0),abs(spl1)),meterOut*opt_mDec);
+
+@gfx 1000 700
+function pname(k) (
+ ui_lang?(
+  k==1?"Mode":k==2?"Hold":k==3?"Sync":k==4?"Division":k==5?"Length":k==6?"Repeats":k==7?"Rest":k==8?"Direction":k==9?"Speed":k==10?"Gate":k==11?"Fade":k==12?"Width":k==13?"Mix":k==14?"Output":"";
+ ):(
+  k==1?"Modo":k==2?"Retener":k==3?"Sincro":k==4?"División":k==5?"Longitud":k==6?"Repeticiones":k==7?"Pausa":k==8?"Dirección":k==9?"Velocidad":k==10?"Puerta":k==11?"Fundido":k==12?"Anchura":k==13?"Mezcla":k==14?"Salida":"";
+ );
+);
+function unit(k) (k==1?"":k==2?"":k==3?"":k==4?"":k==5?"ms":k==6?"":k==7?"":k==8?"":k==9?"st":k==10?"%":k==11?"ms":k==12?"%":k==13?"%":k==14?"dB":"";);
+function hintstr(k) (
+ ui_lang?(
+  k==1?"Auto cycles capture/repeat automatically; Manual triggers capture via Hold.":
+  k==2?"Manual mode: Hold loops recent history; Release resumes continuous capture.":
+  k==3?"Tempo sync scales loop length to project BPM (free-running, not bar-quantized).":
+  k==4?"Musical division when Sync = Tempo: 1/16, 1/8, 1/4, 1/2, 1/1, 1/8 dot, 1/8 trip, 1/4 dot.":
+  k==5?"Free loop length in milliseconds (20–2000 ms) when Sync = Free.":
+  k==6?"Number of automatic loop repeats (1–16) before returning to capture.":
+  k==7?"Capture wait time between automatic cycles, measured in units of Length (1–8).":
+  k==8?"Playback direction: Forward, Reverse, or Alternate (ping-pong per repeat).":
+  k==9?"Tape-style playback speed (-12 to +12 semitones); shifts both pitch and duration.":
+  k==10?"Audible fraction of each repeat (20–100%) for rhythmic chopping and stutters.":
+  k==11?"Edge crossfade duration (2–30 ms) to prevent clicks at loop boundaries.":
+  k==12?"Mid/Side stereo width of the microloops (0% mono to 150% wide).":
+  k==13?"Dry/Wet blend. Set to 100% when using MOSAIC on an Aux/Send bus.":
+  k==14?"Final output trim gain (-24 to +6 dB). Watch the OUT peak meter.":
+  "Drag knobs | Ctrl: fine | Right-click: reset | Mix & Output always visible";
+ ):(
+  k==1?"Auto alterna captura y repetición automáticamente; Manual dispara con Retener.":
+  k==2?"Modo manual: Retener repite el historial reciente; Soltar vuelve a capturar.":
+  k==3?"Tempo escala la longitud al BPM del proyecto (sin cuantizar al inicio del compás).":
+  k==4?"División musical con Sincro = Tempo: 1/16, 1/8, 1/4, 1/2, 1/1, 1/8 punt., 1/8 tres., 1/4 punt.":
+  k==5?"Longitud libre del microloop en milisegundos (20–2000 ms) cuando Sincro = Libre.":
+  k==6?"Número de repeticiones automáticas (1–16) antes de volver a capturar.":
+  k==7?"Tiempo de espera de captura entre ciclos, medido en unidades de Longitud (1–8).":
+  k==8?"Dirección de lectura: Adelante, Reversa o Alterna (vaivén en cada repetición).":
+  k==9?"Velocidad de lectura tipo cinta (-12 a +12 semitonos); cambia tono y duración.":
+  k==10?"Fracción audible de cada repetición (20–100%) para cortes rítmicos y stutter.":
+  k==11?"Fundido cruzado en los bordes (2–30 ms) para evitar clics al repetir.":
+  k==12?"Anchura estéreo Mid/Side de los microloops (0% mono a 150% amplio).":
+  k==13?"Mezcla señal original/procesada. Usa 100% en un bus auxiliar (Aux/Send).":
+  k==14?"Ganancia final de salida (-24 a +6 dB). Vigila el medidor de pico OUT.":
+  "Arrastra knobs | Ctrl: ajuste fino | Clic derecho: reset | Mezcla siempre visible";
+ );
+);
+function ptitle(k) (k==0?"Soft Repeat":k==1?"Glitch Eighth":k==2?"Sixteenth Stutter":k==3?"Reverse Tiles":k==4?"Mirror Loop":k==5?"Liminal Fragments":k==6?"Octave Scatter":k==7?"Slow Motion":k==8?"Triplet Breakdown":k==9?"Dotted Memory":k==10?"Manual Capture":k==11?"Aux Mosaic Wall":k==12?"Soft Stutter":k==13?"Triplet Break":k==14?"Falling Loop":k==15?"Shoegaze Machine":k==16?"Reverse Whisper":k==17?"Live Hold Pad":(ui_lang?"Custom / Neutral":"Personalizado / Neutro"););
+function ui_discrete(k) (k==1||k==2||k==3||k==4||k==8;);
+function ui_choices(k) (
+ k==1?"Auto|Manual":
+ k==2?(ui_lang?"Release|Hold":"Soltar|Retener"):
+ k==3?(ui_lang?"Free|Tempo":"Libre|Tempo"):
+ k==4?(ui_lang?"1/16|1/8|1/4|1/2|1/1|1/8 dot|1/8 trip|1/4 dot":"1/16|1/8|1/4|1/2|1/1|1/8 punt.|1/8 tres.|1/4 punt."):
+ k==8?(ui_lang?"Forward|Reverse|Alternate":"Adelante|Reversa|Alterna"):"";
+);
+function ui_value(k) local(v)(
+ v=slider(k);
+ k==1?(v==0?"Auto":v==1?"Manual":"?"):
+ k==2?(v==0?(ui_lang?"Release":"Soltar"):v==1?(ui_lang?"Hold":"Retener"):"?"):
+ k==3?(v==0?(ui_lang?"Free":"Libre"):v==1?"Tempo":"?"):
+ k==4?(v==0?"1/16":v==1?"1/8":v==2?"1/4":v==3?"1/2":v==4?"1/1":v==5?(ui_lang?"1/8 dot":"1/8 punt."):v==6?(ui_lang?"1/8 trip":"1/8 tres."):v==7?(ui_lang?"1/4 dot":"1/4 punt."):"?"):
+ k==8?(v==0?(ui_lang?"Forward":"Adelante"):v==1?(ui_lang?"Reverse":"Reversa"):v==2?(ui_lang?"Alternate":"Alterna"):"?"):(
+  stepMem[k-1]<1?sprintf(#ui_val,"%.2f %s",v,unit(k)):sprintf(#ui_val,"%.0f %s",v,unit(k));#ui_val;
+ );
+);
+function ui_ac(a)(gfx_set(0.95,0.57,0.73,a););
+
+function ui_col(r,g,b,a)(gfx_set(r,g,b,a););
+function ui_box(x,y,w,h)(gfx_rect(ui_ox+x*ui_s,ui_oy+y*ui_s,w*ui_s,h*ui_s););
+function ui_line(x,y,x2,y2)(gfx_line(ui_ox+x*ui_s,ui_oy+y*ui_s,ui_ox+x2*ui_s,ui_oy+y2*ui_s,1););
+function ui_dot(x,y,r,f)(gfx_circle(ui_ox+x*ui_s,ui_oy+y*ui_s,max(.5,r*ui_s),f,1););
+function ui_txt(x,y,str,sz)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_center(x,y,str,sz) local(tw,th)(gfx_setfont(1,"Arial",max(7,floor(sz*ui_s)));gfx_measurestr(str,tw,th);gfx_x=ui_ox+x*ui_s-tw*.5;gfx_y=ui_oy+y*ui_s;gfx_drawstr(str););
+function ui_hit(x,y,w,h)(ui_mx>=x&&ui_mx<x+w&&ui_my>=y&&ui_my<y+h;);
+function ui_button(x,y,w,h,str,sel) local(over)(over=ui_hit(x,y,w,h);ui_col(.13+over*.05,.15+over*.05,.19+over*.05,1);ui_box(x,y,w,h);sel?(ui_ac(.22);ui_box(x,y,w,h);ui_ac(1);ui_box(x,y+h-2,w,2););ui_ac(sel?1:.85);ui_center(x+w*.5,y+(h-15)*.5,str,13);ui_click&&over;);
+function ui_smallbtn(x,y,w,h,str,sel) local(over)(over=ui_hit(x,y,w,h);ui_col(.13+over*.05,.15+over*.05,.19+over*.05,1);ui_box(x,y,w,h);sel?(ui_ac(.25);ui_box(x,y,w,h);ui_ac(1);ui_box(x,y+h-2,w,2););ui_ac(sel?1:.80);ui_center(x+w*.5,y+(h-13)*.5,str,11);ui_click&&over;);
+function ui_change(k,v) local(lo,hi,st,q)(lo=loMem[k-1];hi=hiMem[k-1];st=stepMem[k-1];q=clamp(lo+floor((v-lo)/st+.5)*st,lo,hi);abs(q-slider(k))>.00000001?(slider(k)=q;sliderchange(2^(k-1));slider_automate(2^(k-1));preset=-1;););
+function ui_end(k)(slider_automate(2^(k-1),1););
+function ui_once(k,v)(snapshot();ui_change(k,v);ui_end(k););
+function ui_adjust(k,x,y,w,h) local(over,v,lo,hi)(over=ui_hit(x,y,w,h);lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);over?ui_hover=k;ui_click&&over?(snapshot();ui_active=k;ui_y0=ui_my;ui_v0=v;);ui_down&&ui_active==k?ui_change(k,ui_v0+(ui_y0-ui_my)*(hi-lo)/((mouse_cap&4)?850:170));ui_rclick&&over?ui_once(k,def[k-1]);over&&mouse_wheel!=0?(ui_once(k,v+(mouse_wheel>0?1:-1)*stepMem[k-1]*((mouse_cap&4)?1:max(1,floor((hi-lo)/stepMem[k-1]/80))));mouse_wheel=0;););
+function ui_knob(k,x,y,w,h) local(v,z,theta,j,ang,cx,cy,r,over,sel)(
+ over=ui_hit(x,y,w,h);v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);cx=x+w*.5;cy=y+68;r=34;
+ ui_col(.11,.13,.17,1);ui_box(x,y,w,h);over?(ui_ac(.12);ui_box(x,y,w,h););ui_col(.79,.81,.85,1);ui_center(cx,y+10,pname(k),14);
+ ui_col(.20,.23,.29,1);j=0;loop(42,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_ac(.95);j=0;loop(floor(z*41)+1,ang=-2.35+j*4.7/41;ui_line(cx+sin(ang)*39,cy-cos(ang)*39,cx+sin(ang)*44,cy-cos(ang)*44);j+=1;);
+ ui_col(.075,.09,.12,1);ui_dot(cx,cy,r,1);ui_col(.24,.27,.32,1);ui_dot(cx,cy,r,0);theta=-2.35+z*4.7;ui_ac(1);ui_line(cx+sin(theta)*17,cy-cos(theta)*17,cx+sin(theta)*29,cy-cos(theta)*29);ui_dot(cx+sin(theta)*29,cy-cos(theta)*29,2,1);
+ ui_ac(1);ui_center(cx,y+115,ui_value(k),15);ui_adjust(k,x,y,w,h);
+);
+function ui_choice(k,x,y,w,h) local(over,sel,n,i,bw,v)(
+ over=ui_hit(x,y,w,h);over?ui_hover=k;ui_col(.11,.13,.17,1);ui_box(x,y,w,h);ui_col(.79,.81,.85,1);ui_center(x+w*.5,y+10,pname(k),14);v=slider(k);n=hiMem[k-1]-loMem[k-1]+1;
+ n==2?(ui_button(x+10,y+39,w-20,56,ui_value(k),v>=.5)?ui_once(k,1-v);):(
+ ui_button(x+10,y+39,w-20,56,ui_value(k),1)?(gfx_x=ui_ox+x*ui_s;gfx_y=ui_oy+(y+97)*ui_s;sel=gfx_showmenu(ui_choices(k));sel>0?ui_once(k,loMem[k-1]+sel-1);););
+ ui_col(.54,.59,.66,1);ui_center(x+w*.5,y+109,n==2?(ui_lang?"Click to toggle":"Clic para alternar"):(ui_lang?"Click to choose":"Clic para elegir"),11);ui_rclick&&over?ui_once(k,def[k-1]);
+);
+function ui_control(k,x,y,w,h)(ui_discrete(k)?ui_choice(k,x,y,w,h):ui_knob(k,x,y,w,h););
+function ui_meter(x,y,w,label,v) local(db,t)(db=20*log(max(.000000001,v))/log(10);t=clamp((db+60)/60,0,1);ui_col(.65,.69,.75,1);ui_txt(x,y,label,12);sprintf(#ui_m,"%.1f dB",db);ui_txt(x+w-72,y,#ui_m,12);ui_col(.18,.21,.26,1);ui_box(x,y+19,w,8);db>0?ui_col(1,.32,.24,1):ui_ac(.95);ui_box(x,y+19,w*t,8););
+function ui_fader(k,x,y,w) local(v,z,over)(v=slider(k);z=clamp((v-loMem[k-1])/(hiMem[k-1]-loMem[k-1]),0,1);over=ui_hit(x,y,w,39);over?ui_hover=k;ui_col(.73,.76,.81,1);ui_txt(x,y,pname(k),12);ui_ac(1);ui_txt(x+w-68,y,ui_value(k),12);ui_col(.18,.21,.26,1);ui_box(x,y+20,w,9);ui_ac(.85);ui_box(x,y+20,w*z,9);ui_click&&over?(snapshot();ui_active=k;);ui_down&&ui_active==k?ui_change(k,loMem[k-1]+clamp((ui_mx-x)/w,0,1)*(hiMem[k-1]-loMem[k-1]));ui_rclick&&over?ui_once(k,def[k-1]););
+function ui_store() local(i)(i=0;loop(14,ui_compare[i]=slider(i+1);i+=1;);ui_cp=preset;ui_cv=1;);
+function ui_swap() local(i,t)(ui_cv?(snapshot();i=0;loop(14,t=slider(i+1);slider(i+1)=ui_compare[i];ui_compare[i]=t;i+=1;);t=preset;preset=ui_cp;ui_cp=t;sliderchange(-1);):ui_store(););
+function ui_random() local(i,k,lo,hi,v)(snapshot();i=0;loop(1,k=ui_rand[i];lo=loMem[k-1];hi=hiMem[k-1];v=slider(k);v=clamp(v+(rand(1)-.5)*.18*(hi-lo),lo,hi);ui_change(k,v);ui_end(k);i+=1;);sliderchange(-1););
+function ui_grid(x,y,w,h) local(j)(ui_col(.07,.09,.12,1);ui_box(x,y,w,h);ui_col(.20,.24,.30,.65);j=1;loop(7,ui_line(x+j*w/8,y,x+j*w/8,y+h);j+=1;);j=1;loop(4,ui_line(x,y+j*h/5,x+w,y+j*h/5);j+=1;););
+
+function ui_visual() local(j,x,y,q,a,b,l,st,c,w,idx,nrev,rate)(
+ ui_grid(38,159,690,118);
+ ui_col(.63,.69,.76,1);
+ ui_txt(48,168,loopOn||engage>.001?(ui_lang?"CAPTURED AUDIO":"AUDIO CAPTURADO"):(ui_lang?"RECENT INPUT HISTORY":"HISTORIAL DE ENTRADA"),12);
+ l=loopOn||engage>.001?capLen:min(available,wantLen);
+ st=loopOn||engage>.001?capStart:wr-l;
+ l>4?(j=0;loop(160,q=st+j*(l-2)/159;a=readlin(bufL,N,q);b=readlin(bufR,N,q);x=48+j*670/159;y=226;ui_ac(.85);ui_line(x,y-39*clamp(abs(a),0,1),x,y+39*clamp(abs(b),0,1));j+=1;););
+ ui_grid(38,288,690,115);
+ c=clamp(floor(slider6),1,16);w=670/c;
+ j=0;loop(c,
+  x=48+j*w;
+  nrev=slider8==1||(slider8==2&&j%2);
+  ui_col(.16,.20,.26,1);ui_box(x,310,max(1,w-3),64);
+  ui_ac(.28);ui_box(x,310,max(1,(w-3)*slider10*.01),64);
+  ui_ac(1);ui_center(x+w*.5,331,nrev?"<":">",16);
+  loopOn&&j==count%c?(ui_col(.98,.88,.72,1);ui_box(x,310,3,64););
+  j+=1;
+ );
+ ui_col(.63,.69,.76,1);
+ ui_txt(48,385,ui_lang?"Pattern: gate / direction | highlight: current repetition":"Patrón: puerta / dirección | resaltado: repetición actual",11);
+ ui_ac(1);ui_txt(752,161,loopOn?(ui_lang?"REPEATING":"REPITIENDO"):(ui_lang?"CAPTURING":"CAPTURANDO"),22);
+ ui_col(.64,.69,.76,1);ui_txt(752,207,ui_lang?"LOOP LENGTH":"LONGITUD LOOP",12);
+ sprintf(#ui_g,"%.0f ms",(loopOn?capLen:wantLen)/max(1,srate)*1000);
+ ui_ac(1);ui_txt(752,226,#ui_g,25);
+ ui_col(.64,.69,.76,1);ui_txt(752,272,ui_lang?"REPEAT / LIVE":"REPETICIÓN / VIVO",12);
+ sprintf(#ui_g,"%.0f",loopOn?count+1:0);
+ ui_ac(1);ui_txt(752,291,#ui_g,25);
+ ui_col(.64,.69,.76,1);
+ ui_txt(752,342,slider1>=.5?(ui_lang?"Manual hold":"Retención manual"):(ui_lang?"Automatic cycles":"Ciclos automáticos"),12);
+ ui_txt(752,362,ui_lang?"Waveform: actual buffer":"Onda: búfer real",12);
+);
+
+function ui_manual_panel()(
+ ui_smallbtn(530,132,138,26,ui_lang?"1. OVERVIEW":"1. INICIO",ui_man_page==0)?ui_man_page=0;
+ ui_smallbtn(674,132,144,26,ui_lang?"2. CONTROLS":"2. CONTROLES",ui_man_page==1)?ui_man_page=1;
+ ui_smallbtn(824,132,142,26,ui_lang?"3. SHORTCUTS":"3. ATAJOS / TIPS",ui_man_page==2)?ui_man_page=2;
+ ui_col(.07,.09,.12,1);ui_box(38,166,924,242);
+ ui_man_page==0?(
+  ui_lang?(
+   ui_ac(1);ui_txt(54,178,"MOSAIC — Stereo Microloop & Stutter Engine",15);
+   ui_col(.80,.83,.88,1);
+   ui_txt(54,208,"• Real-time stereo circular buffer (up to ~21.8 s at 48 kHz) with automatic or manual capture.",14);
+   ui_txt(54,234,"• Auto mode cycles between listening (Rest) and repeating captured fragments (Repeats).",14);
+   ui_txt(54,260,"• Manual mode captures on demand when Hold is engaged and resumes listening on Release.",14);
+   ui_txt(54,286,"• Live display shows captured stereo waveform, gate/direction pattern tiles, and active repeat.",14);
+   ui_txt(54,312,"• 18 factory presets, A/B compare (STORE A / A/B), single-step UNDO, VARY, and INIT.",14);
+   ui_col(.62,.67,.75,1);
+   ui_txt(54,348,"Signal Flow:  Input -> Circular Buffer -> Loop Engine (Dir/Speed/Fade/Gate) -> M/S Width -> Mix -> Output",13);
+   ui_txt(54,376,"Tip: Click ? MANUAL again or press Esc at any time to return to your active control tab.",13);
+  ):(
+   ui_ac(1);ui_txt(54,178,"MOSAIC — Motor Estéreo de Microloops y Stutter",15);
+   ui_col(.80,.83,.88,1);
+   ui_txt(54,208,"• Búfer circular estéreo en tiempo real (hasta ~21.8 s a 48 kHz) con captura automática o manual.",14);
+   ui_txt(54,234,"• Modo Auto alterna entre escucha (Pausa) y repetición de fragmentos capturados (Repeticiones).",14);
+   ui_txt(54,260,"• Modo Manual captura bajo demanda al activar Retener y vuelve a grabar al Soltar.",14);
+   ui_txt(54,286,"• El visor muestra la onda estéreo del búfer, los bloques de puerta/dirección y la repetición activa.",14);
+   ui_txt(54,312,"• 18 presets de fábrica, comparación A/B (MEM A / A/B), UNDO de un paso, VARIAR e INIT.",14);
+   ui_col(.62,.67,.75,1);
+   ui_txt(54,348,"Flujo:  Entrada -> Búfer Circular -> Motor Loop (Dir/Vel/Fundido/Puerta) -> Anchura M/S -> Mezcla -> Salida",13);
+   ui_txt(54,376,"Consejo: Pulsa ? MANUAL otra vez o presiona Esc para volver a tu pestaña de controles.",13);
+  );
+ ):ui_man_page==1?(
+  ui_lang?(
+   ui_ac(1);ui_txt(54,178,"PARAMETERS REFERENCE",15);
+   ui_col(.80,.83,.88,1);
+   ui_txt(54,206,"[CAPTURE]   Mode (Auto/Manual)  |  Hold (Release/Hold)  |  Sync (Free/Tempo)",14);
+   ui_txt(54,232,"            Division (1/16..1/4 dot)  |  Length (20–2000 ms)  |  Repeats (1–16 cycles)",14);
+   ui_txt(54,264,"[PLAYBACK]  Rest (1–8x Length wait)  |  Direction (Forward/Reverse/Alternate)",14);
+   ui_txt(54,290,"            Speed (-12..+12 st tape rate)  |  Gate (20–100% audible slice)",14);
+   ui_txt(54,316,"            Fade (2–30 ms anti-click crossfade)  |  Width (0–150% M/S stereo width)",14);
+   ui_txt(54,348,"[FOOTER]    Mix (0–100% dry/wet; 0% on INIT)  |  Output (-24 to +6 dB final trim)",14);
+   ui_col(.62,.67,.75,1);
+   ui_txt(54,378,"Note: Hover any knob, button, or fader to inspect its live description in the bottom status bar.",13);
+  ):(
+   ui_ac(1);ui_txt(54,178,"REFERENCIA DE PARÁMETROS",15);
+   ui_col(.80,.83,.88,1);
+   ui_txt(54,206,"[CAPTURA]       Modo (Auto/Manual)  |  Retener (Soltar/Retener)  |  Sincro (Libre/Tempo)",14);
+   ui_txt(54,232,"                División (1/16..1/4 punt.)  |  Longitud (20–2000 ms)  |  Repeticiones (1–16)",14);
+   ui_txt(54,264,"[REPRODUCCIÓN]  Pausa (1–8x Longitud)  |  Dirección (Adelante/Reversa/Alterna)",14);
+   ui_txt(54,290,"                Velocidad (-12..+12 st tipo cinta)  |  Puerta (20–100% fracción audible)",14);
+   ui_txt(54,316,"                Fundido (2–30 ms contra clics)  |  Anchura (0–150% estéreo Mid/Side)",14);
+   ui_txt(54,348,"[BARRA INF.]    Mezcla (0–100% seco/efecto; 0% en INIT)  |  Salida (-24 a +6 dB ganancia final)",14);
+   ui_col(.62,.67,.75,1);
+   ui_txt(54,378,"Nota: Pasa el cursor sobre cualquier control para ver su descripción en la barra inferior.",13);
+  );
+ ):(
+  ui_lang?(
+   ui_ac(1);ui_txt(54,178,"INTERACTION, SHORTCUTS & MIXING TIPS",15);
+   ui_col(.80,.83,.88,1);
+   ui_txt(54,208,"• Drag vertically on knobs (or horizontally on faders). Hold Ctrl for fine precision.",14);
+   ui_txt(54,234,"• Mouse wheel steps values smoothly (+Ctrl for minimum step). Right-click resets to default.",14);
+   ui_txt(54,260,"• STORE A saves a snapshot; A/B swaps between current and stored states. UNDO reverts last edit.",14);
+   ui_txt(54,286,"• VARY gently mutates free Length (ms) within a controlled ±9% range (active when Sync = Free).",14);
+   ui_txt(54,312,"• Aux / Send setup: load 'Aux Mosaic Wall' or set Mix = 100% and Output around -5 dB.",14);
+   ui_txt(54,338,"• Automate Hold in Manual mode to freeze and stutter exact beats or vocal syllables on cue.",14);
+   ui_col(.62,.67,.75,1);
+   ui_txt(54,374,"Full documentation: refer to MOSAIC User Manual (PDF) in English or Spanish.",13);
+  ):(
+   ui_ac(1);ui_txt(54,178,"INTERACCIÓN, ATAJOS Y CONSEJOS DE MEZCLA",15);
+   ui_col(.80,.83,.88,1);
+   ui_txt(54,208,"• Arrastra verticalmente los knobs (o en horizontal los faders). Mantén Ctrl para ajuste fino.",14);
+   ui_txt(54,234,"• Rueda del ratón ajusta por pasos (+Ctrl para paso mínimo). Clic derecho restaura el valor inicial.",14);
+   ui_txt(54,260,"• MEM A guarda referencia; A/B alterna ambos estados. UNDO revierte el último cambio.",14);
+   ui_txt(54,286,"• VARIAR modifica suavemente Longitud (ms) en un rango controlado (efectivo con Sincro = Libre).",14);
+   ui_txt(54,312,"• Uso en envío (Aux/Send): carga 'Aux Mosaic Wall' o fija Mezcla al 100% y Salida cerca de -5 dB.",14);
+   ui_txt(54,338,"• Automatiza Retener en modo Manual para congelar sílabas, golpes o transitorios exactos.",14);
+   ui_col(.62,.67,.75,1);
+   ui_txt(54,374,"Documentación completa: consulta el Manual de Usuario de MOSAIC (PDF) en Español o Inglés.",13);
+  );
+ );
+);
+
+ui_lang=ui_lang>=.5?1:0;
+ui_key=gfx_getchar();
+ui_key==27&&ui_page==3?ui_page=ui_prev_page;
+
+ui_s=max(.001,min(gfx_w/1000,gfx_h/700));ui_ox=(gfx_w-1000*ui_s)*.5;ui_oy=(gfx_h-700*ui_s)*.5;
+ui_mx=(mouse_x-ui_ox)/ui_s;ui_my=(mouse_y-ui_oy)/ui_s;ui_down=(mouse_cap&1)!=0;ui_rd=(mouse_cap&2)!=0;ui_click=ui_down&&!ui_last;ui_rclick=ui_rd&&!ui_lastR;ui_hover=0;
+!ui_down&&ui_active>0?(ui_active==99?(ui_end(1);ui_end(5);):ui_end(ui_active);ui_active=0;);
+
+ui_col(.045,.055,.075,1);gfx_rect(0,0,gfx_w,gfx_h);
+ui_ac(1);ui_txt(20,14,"MOSAIC",33);
+ui_col(.58,.63,.71,1);ui_txt(22,52,ui_lang?"MICROLOOP STUDIO  |  STEREO ENGINE | ParanoidAudio":"MICROLOOP STUDIO  |  MOTOR ESTÉREO | ParanoidAudio",12);
+
+// Top preset & utility bar
+ui_button(280,20,30,38,"<",0)?loadpreset(preset<0?17:wrap(preset-1,18));
+ui_button(314,20,216,38,ptitle(preset),0)?(gfx_x=ui_ox+314*ui_s;gfx_y=ui_oy+59*ui_s;ui_pick=gfx_showmenu("Soft Repeat|Glitch Eighth|Sixteenth Stutter|Reverse Tiles|Mirror Loop|Liminal Fragments|Octave Scatter|Slow Motion|Triplet Breakdown|Dotted Memory|Manual Capture|Aux Mosaic Wall|Soft Stutter|Triplet Break|Falling Loop|Shoegaze Machine|Reverse Whisper|Live Hold Pad");ui_pick>0&&ui_pick<=18?loadpreset(ui_pick-1););
+ui_button(534,20,30,38,">",0)?loadpreset(preset<0?0:wrap(preset+1,18));
+ui_button(572,20,68,38,ui_lang?"STORE A":"MEM A",ui_cv)?ui_store();
+ui_button(644,20,46,38,"A/B",ui_cv)?ui_swap();
+ui_button(694,20,56,38,"UNDO",undoValid)?swapab();
+ui_button(754,20,68,38,ui_lang?"VARY":"VARIAR",0)?ui_random();
+ui_button(826,20,54,38,"INIT",0)?loadpreset(-1);
+ui_button(892,20,42,38,"ES",ui_lang==0)?ui_lang=0;
+ui_button(938,20,42,38,"EN",ui_lang==1)?ui_lang=1;
+
+// Navigation bar
+ui_button(20,83,210,34,ui_lang?"CAPTURE":"CAPTURA",ui_page==0)?ui_page=0;
+ui_button(238,83,210,34,ui_lang?"PLAYBACK":"REPRODUCCIÓN",ui_page==1)?ui_page=1;
+ui_button(456,83,210,34,"MONITOR",ui_page==2)?ui_page=2;
+ui_button(678,83,150,34,native?(ui_lang?"HIDE PARAMS":"OCULTAR PARAMS"):(ui_lang?"HOST PARAMS":"PARAMS HOST"),native)?(native=!native;slider_show(-1,native););
+ui_button(836,83,144,34,"? MANUAL",ui_page==3)?(ui_page==3?(ui_page=ui_prev_page;):(ui_prev_page=ui_page;ui_page=3;));
+
+// Main display / Manual panel
+ui_col(.095,.115,.15,1);ui_box(20,127,960,295);
+ui_ac(1);ui_txt(38,136,ui_page==3?(ui_lang?"QUICK MANUAL — MOSAIC":"MANUAL RÁPIDO — MOSAIC"):(ui_lang?"CAPTURE / REPEAT":"CAPTURA / REPETICIÓN"),13);
+ui_page==3?ui_manual_panel():ui_visual();
+
+// Controls area
+ui_page==0?(
+ ui_control(1,20,432,152,140);
+ ui_control(2,180,432,152,140);
+ ui_control(3,340,432,152,140);
+ ui_control(4,500,432,152,140);
+ ui_control(5,660,432,152,140);
+ ui_control(6,820,432,152,140);
+):ui_page==1?(
+ ui_control(7,20,432,152,140);
+ ui_control(8,180,432,152,140);
+ ui_control(9,340,432,152,140);
+ ui_control(10,500,432,152,140);
+ ui_control(11,660,432,152,140);
+ ui_control(12,820,432,152,140);
+):ui_page==2?(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,445,ui_lang?"SIGNAL FLOW":"FLUJO DE SEÑAL",14);
+ ui_meter(38,477,280,ui_lang?"INPUT":"ENTRADA",meterIn);
+ ui_meter(360,477,280,ui_lang?"WET":"EFECTO",meterWet);
+ ui_meter(682,477,280,ui_lang?"OUTPUT":"SALIDA",meterOut);
+ ui_col(.65,.69,.75,1);
+ sprintf(#ui_stat,ui_lang?"Sample rate: %.0f Hz  |  Tempo: %.1f BPM  |  Peak meters (not LUFS)":"Frecuencia: %.0f Hz  |  Tempo: %.1f BPM  |  Medidores de pico (no LUFS)",srate,tempo);
+ ui_txt(38,535,#ui_stat,14);
+):(
+ ui_col(.11,.13,.17,1);ui_box(20,432,960,140);
+ ui_ac(1);ui_txt(38,448,ui_lang?"QUICK START":"USO RÁPIDO",16);
+ ui_col(.75,.79,.83,1);
+ ui_txt(38,482,ui_lang?"1. Pick a preset or raise Mix above 0%.  2. Adjust Capture & Playback.  3. Check OUT level.":"1. Elige un preset o sube Mezcla sobre 0%.  2. Ajusta Captura y Reproducción.  3. Vigila OUT.",15);
+ ui_txt(38,516,ui_lang?"Mix, Output, and peak meters stay accessible in the bottom bar across all tabs.":"Mezcla, Salida y los medidores permanecen siempre accesibles en la barra inferior.",15);
+ ui_button(814,444,146,34,ui_lang?"CLOSE MANUAL":"CERRAR MANUAL",1)?ui_page=ui_prev_page;
+);
+
+// Persistent footer meters & Mix/Output faders
+ui_col(.095,.115,.15,1);ui_box(20,585,960,65);
+ui_meter(34,601,170,"IN",meterIn);
+ui_meter(221,601,170,"WET",meterWet);
+ui_meter(408,601,170,"OUT",meterOut);
+ui_fader(13,601,601,175);
+ui_fader(14,791,601,175);
+
+// Status bar
+ui_col(.095,.115,.15,1);ui_box(20,658,960,29);
+ui_ac(.9);ui_txt(30,665,hintstr(ui_hover),12);
+ui_last=ui_down;ui_lastR=ui_rd;

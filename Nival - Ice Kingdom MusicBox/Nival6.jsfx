@@ -1,0 +1,2360 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:NIVAL 6.2
+// Hybrid Crystal Music Box & Ice Kingdom Instrument (Bilingual ES/EN)
+tags: instrument synthesizer stereo
+options:maxmem=8388608
+in_pin:none
+out_pin:Left
+out_pin:Right
+
+// <<FILENAMES_START>>
+filename:0,Samples/74.wav
+filename:1,Samples/76.wav
+filename:2,Samples/78.wav
+filename:3,Samples/79.wav
+filename:4,Samples/81.wav
+filename:5,Samples/83.wav
+filename:6,Samples/85.wav
+filename:7,Samples/86.wav
+filename:8,Samples/88.wav
+filename:9,Samples/90.wav
+filename:10,Samples/91.wav
+filename:11,Samples/93.wav
+filename:12,Samples/95.wav
+filename:13,Samples/97.wav
+filename:14,Samples/98.wav
+filename:15,Samples/100.wav
+// <<FILENAMES_END>>
+
+slider1:3.2<0.15,10,0.05>-Decay (s)
+slider2:1<0,1500,1>-Attack (ms)
+slider3:1400<30,5000,10>-Release (ms)
+slider4:78<0,100,1>-Brightness (%)
+slider5:10<0,100,1>-Frost / Felt (%)
+slider6:26<0,100,1>-Sparkle (%)
+slider7:1.6<0,25,0.1>-Detune (ct)
+slider8:56<0,100,1>-Spread (%)
+slider9:44<0,85,1>-Space (%)
+slider10:72<0,100,1>-Hall Size (%)
+slider11:85<0,100,1>-Tone (%)
+slider12:0<-24,12,0.1>-Output (dB)
+slider13:0<0,15,1{Acoustic Box (WAV),Snowglass Box,Ice Celesta,Silver Bells,Glacial Harp,Frost Tines,Crystal Glass,Aurora Choir,Ice Cathedral,Starlight Celeste,Polar Harp Ensemble,Winter Wind Flute,Frozen Piano,Boreal Pad,Clockwork Chimes,Sanctuary Strings}>-Model
+slider14:36<0,100,1>-Halo (%)
+slider15:14<0,100,1>-Chime / Air (%)
+slider16:64<0,100,1>-Body (%)
+slider17:4.2<0.5,10,0.1>-Space Decay (s)
+slider18:14<0,70,1>-Echo (%)
+slider19:0<0,2,1{Single,Dual,XY Quad}>-Layers
+slider20:7<0,15,1{Acoustic Box (WAV),Snowglass Box,Ice Celesta,Silver Bells,Glacial Harp,Frost Tines,Crystal Glass,Aurora Choir,Ice Cathedral,Starlight Celeste,Polar Harp Ensemble,Winter Wind Flute,Frozen Piano,Boreal Pad,Clockwork Chimes,Sanctuary Strings}>-Model B
+slider21:4<0,15,1{Acoustic Box (WAV),Snowglass Box,Ice Celesta,Silver Bells,Glacial Harp,Frost Tines,Crystal Glass,Aurora Choir,Ice Cathedral,Starlight Celeste,Polar Harp Ensemble,Winter Wind Flute,Frozen Piano,Boreal Pad,Clockwork Chimes,Sanctuary Strings}>-Model C
+slider22:3<0,15,1{Acoustic Box (WAV),Snowglass Box,Ice Celesta,Silver Bells,Glacial Harp,Frost Tines,Crystal Glass,Aurora Choir,Ice Cathedral,Starlight Celeste,Polar Harp Ensemble,Winter Wind Flute,Frozen Piano,Boreal Pad,Clockwork Chimes,Sanctuary Strings}>-Model D
+slider23:0<0,100,1>-Morph X (%)
+slider24:0<0,100,1>-Morph Y (%)
+slider25:0<0,100,1>-Frost Drift (%)
+slider26:16<0,100,1>-Crystal Res (%)
+slider27:0<0,100,1>-Frost Cloud (%)
+slider28:340<80,900,1>-Echo Time (ms)
+
+@init
+ext_noinit = 1;
+ext_tail_size = -1;
+slider_show(-1, 0);
+ui_lang = 0; // 0 = ES, 1 = EN
+ui_scene = 0; // 0 = AUTO, 1 = CAJA/BOX, 2 = MANDALA, 3 = CATEDRAL/HALL
+ui_play_note = -1;
+vis_cyl_ph = 0; vis_cyl_spd = 0; vis_drift_ph = 0; vis_peak_hold = 0; vis_peak_t = 0;
+
+PI = 3.141592653589793;
+TWO_PI = 6.283185307179586;
+
+function cl(v, a, b) ( max(a, min(b, v)); );
+function wrap(v, n) ( v - floor(v / n) * n; );
+function gain(db) ( 10^(db / 20); );
+function smooth(ms) ( 1 - exp(-1 / (max(8000, srate) * max(0.0005, ms * 0.001))); );
+function safe_val(x) (
+  x != x ? 0 : (abs(x) < 0.000000000000001 ? 0 : (x > 2.5 ? 2.5 : (x < -2.5 ? -2.5 : x)));
+);
+function readbuf(ad, nn, pp) local(m, jj, ff, kk) (
+  m = nn - 1;
+  jj = floor(pp);
+  ff = pp - jj;
+  jj &= m;
+  kk = (jj + 1) & m;
+  ad[jj] + (ad[kk] - ad[jj]) * ff;
+);
+
+// --- Memory Layout (Zero Overlap) ---
+S_MAX = 24;
+s_root = 0; s_start = 32; s_len = 64; s_sr = 96; s_ch = 128;
+
+qmem = 1000; qmax = 2048;
+pedals = 9500; bend = 9520; expr_mem = 9540; mod_mem = 9560;
+memset(expr_mem, 1, 16); memset(mod_mem, 0, 16);
+
+V = 16; stride = 32; vm = 10000;
+mx_mode = -1; mx_layers = 1;
+note_vis = 14000; memset(note_vis, 0, 128);
+ui_qn = 15000; ui_qv = 15040; ui_qw = 0; ui_qr = 0;
+// UI visualizer buffers (16000..16959, zero overlap with DSP)
+vis_tine     = 16000; // 32: Music Box tine energy
+vis_tine_ph  = 16064; // 32: Music Box tine vibration phase
+vis_pin_act  = 16128; // 48: Cylinder pin active flag
+vis_pin_ti   = 16192; // 48: Cylinder pin tine index (0..29)
+vis_pin_ang  = 16256; // 48: Cylinder pin angular position
+vis_pin_vel  = 16320; // 48: Cylinder pin intensity
+vis_vage     = 16384; // 16: Previous voice ageCounter per slot
+vis_pipe     = 16448; // 32: Cathedral pipe glow level
+vis_pipe_atk = 16512; // 32: Cathedral pipe mouth onset pulse
+vis_m_x      = 16576; // 16: Mandala active node X
+vis_m_y      = 16608; // 16: Mandala active node Y
+vis_m_ang    = 16640; // 16: Mandala active node angle (for polygon sort)
+vis_m_lvl    = 16672; // 16: Mandala active node level
+vis_m_nt     = 16704; // 16: Mandala active node MIDI note
+vis_m_ord    = 16736; // 16: Sorted indices for constellation lines
+vis_res_sm   = 16768; // 12: Smoothed resonator band levels
+vis_tine_nt  = 16800; // 32: True MIDI note sounding on each tine
+vis_pipe_nt  = 16864; // 32: True MIDI note sounding on each pipe
+vis_pin_wr   = 0;
+memset(vis_tine, 0, 960);
+
+pre = 20000; // 104 presets * 32 = 3328 (20000..23327)
+def = 30000; loMem = 30040; hiMem = 30080; stepMem = 30120;
+ab = 30160; ui_compare = 30200; ui_rand = 30240;
+
+// Reverb / Allpass / Echo / Frost / Resonator Buffers
+rvstride = 65536;
+rv1 = 100000; rv2 = 165536; rv3 = 231072; rv4 = 296608;
+ap1 = 365000; ap2 = 370000; ap3 = 375000; ap4 = 380000;
+ebL = 400000; ebR = 465536;
+mx_buf_l = 540000; mx_buf_r = 605536;
+mx_res = 680000; mx_coef = 680064;
+sh_bl = 681000; sh_br = 690000;
+wg_base = 700000; // 64 * 8192 = 524288 (700000..1224287)
+w_ptr = 1300000;  // WAV sample data (1300000..8350000)
+
+wav_ok = 0; wav_exp = 0;
+strcpy(#lib_name, "Samples");
+memset(s_len, 0, S_MAX);
+
+function load_wav(idx, fnum, rnote) local(h, ch, sr, av, rd) (
+  idx >= 0 && idx < S_MAX ? (
+    s_root[idx] = rnote;
+    s_start[idx] = w_ptr;
+    s_len[idx] = 0;
+    s_sr[idx] = 44100;
+    s_ch[idx] = 1;
+    wav_exp += 1;
+    h = file_open(fnum);
+    h < 0 ? (sprintf(#tmp_wav, "Samples/%d.wav", rnote); h = file_open(#tmp_wav););
+    h < 0 ? (sprintf(#tmp_wav, "./Samples/%d.wav", rnote); h = file_open(#tmp_wav););
+    h >= 0 ? (
+      ch = 0; sr = 0;
+      file_riff(h, ch, sr);
+      av = file_avail(h);
+      ch >= 1 && sr > 0 && av > 0 && (w_ptr + av < 8350000) ? (
+        rd = file_mem(h, w_ptr, av);
+        rd > 0 ? (
+          s_sr[idx] = sr;
+          s_ch[idx] = ch;
+          s_len[idx] = floor(rd / ch);
+          w_ptr += rd;
+          wav_ok += 1;
+        );
+      );
+      file_close(h);
+    );
+  );
+);
+
+// <<SAMPLES_START>>
+load_wav(0, 0, 74);
+load_wav(1, 1, 76);
+load_wav(2, 2, 78);
+load_wav(3, 3, 79);
+load_wav(4, 4, 81);
+load_wav(5, 5, 83);
+load_wav(6, 6, 85);
+load_wav(7, 7, 86);
+load_wav(8, 8, 88);
+load_wav(9, 9, 90);
+load_wav(10, 10, 91);
+load_wav(11, 11, 93);
+load_wav(12, 12, 95);
+load_wav(13, 13, 97);
+load_wav(14, 14, 98);
+load_wav(15, 15, 100);
+strcpy(#lib_name, "Samples");
+// <<SAMPLES_END>>
+
+function find_nearest_sample(note) local(i, best, best_d, d) (
+  best = -1; best_d = 999; i = 0;
+  loop(S_MAX,
+    s_len[i] > 0 ? (
+      d = abs(note - s_root[i]);
+      d < best_d ? (best_d = d; best = i;);
+    );
+    i += 1;
+  );
+  best;
+);
+
+rp1=rp2=rp3=rp4=0; apw1=apw2=apw3=apw4=0; ew=0;
+rvd1=rvd2=rvd3=rvd4=0; lpOutL=0; lpOutR=0;
+sh_w=0; sh_ph=0; sh_lp_l=0; sh_lp_r=0;
+srOld=0; oldPlay=0; ageCounter=0; preset=0; abPreset=0;
+meterOut=0; meterIn=0; activeVoices=0; panic=0; lim=1;
+undoValid=0; ui_cv=0; ui_page=0; ui_last=0; ui_lastR=0; ui_active=0; native=0;
+aud_step=-1; aud_cnt=0; aud_rel_cnt=0; aud_hold=0; last_note=74;
+aur_ph=0;
+
+function clearvoices() (
+  memset(vm, 0, 64 * stride);
+  memset(pedals, 0, 16);
+  memset(bend, 0, 16);
+  memset(expr_mem, 1, 16);
+  memset(mod_mem, 0, 16);
+  memset(note_vis, 0, 128);
+  aud_step = -1; aud_hold = 0;
+);
+
+function resetroom() (
+  memset(rv1, 0, 4 * rvstride);
+  memset(ap1, 0, 4096); memset(ap2, 0, 4096); memset(ap3, 0, 4096); memset(ap4, 0, 4096);
+  memset(ebL, 0, 131072);
+  memset(sh_bl, 0, 8192); memset(sh_br, 0, 8192);
+  rp1=rp2=rp3=rp4=0; apw1=apw2=apw3=apw4=0; ew=0;
+  rvd1=rvd2=rvd3=rvd4=0; lpOutL=0; lpOutR=0;
+  sh_hpx_l=0; sh_hpy_l=0; sh_hpx_r=0; sh_hpy_r=0; rv_dcx=0; rv_dcy=0;
+);
+
+function mx_reset_fx() local(j, f, sr_c) (
+  sr_c = max(8000, srate);
+  memset(mx_buf_l, 0, 131072);
+  memset(mx_res, 0, 64);
+  mx_wr = 0; mx_valid = 0; mx_drift_ph = 0; mx_grphase = 0;
+  mx_lp_l = 0; mx_lp_r = 0;
+  sh_w = 0; sh_ph = 0; sh_lp_l = 0; sh_lp_r = 0;
+  mx_rr = exp(-1 / (sr_c * 0.42));
+  // 12-band luminous Lydian/Crystal bell harmonic bank (D5 .. D7)
+  mx_coef[0]  = 587.33;  mx_coef[1]  = 739.99;  mx_coef[2]  = 880.00;  mx_coef[3]  = 987.77;
+  mx_coef[4]  = 1108.73; mx_coef[5]  = 1174.66; mx_coef[6]  = 1318.51; mx_coef[7]  = 1479.98;
+  mx_coef[8]  = 1760.00; mx_coef[9]  = 1975.53; mx_coef[10] = 2217.46; mx_coef[11] = 2349.32;
+  j = 0;
+  loop(12,
+    f = mx_coef[j];
+    mx_coef[j] = 2 * mx_rr * cos(TWO_PI * min(sr_c * 0.44, f) / sr_c);
+    j += 1;
+  );
+);
+
+function aa(f) ( cl((sr_47 - f) * inv_sr_06, 0, 1); );
+function harm(f, h, p) ( sin(p * h) * aa(f * h); );
+
+function release_note(ch, nt) local(j, a) (
+  nt >= 0 && nt < 128 ? note_vis[nt] = 0;
+  j = 0;
+  loop(V,
+    a = vm + j * stride;
+    a[0] && a[1] == nt && a[2] == ch ? (
+      a[3] = 0;
+      pedals[ch] <= 0 ? a[4] = 1;
+    );
+    j += 1;
+  );
+);
+
+function mx_note_layer(ch, nt, vel, slot, mdl) local(j, a, chosen, best, score, ws, semi, sr_c) (
+  sr_c = max(8000, srate);
+  chosen = slot * 16; best = 1000000000000; j = slot * 16;
+  loop(16,
+    a = vm + j * stride;
+    score = a[0] ? (a[4] ? 1000 + a[6] : 2000 + a[6]) + a[13] * 0.000000001 : -1;
+    score < best ? (best = score; chosen = j;);
+    j += 1;
+  );
+  a = vm + chosen * stride;
+  memset(a, 0, stride);
+  a[0] = 1; a[1] = nt; a[2] = ch; a[3] = 1;
+  a[5] = vel / 127;
+  a[6] = slider2 <= 1 ? 1.0 : 0.0;
+  a[7] = 440 * 2^((nt - 69) / 12);
+  a[8] = rand(1); a[9] = rand(1); a[10] = rand(1); a[11] = rand(1);
+  a[12] = (rand(1) * 2 - 1);
+  ageCounter += 1; a[13] = ageCounter;
+  a[15] = mdl; a[24] = slot; a[23] = expr_mem[ch];
+  a[16] = rand(1); a[17] = rand(1);
+  mdl >= 6 ? (a[8]=0; a[9]=0; a[10]=0; a[11]=0; a[16]=0; a[17]=0;);
+  (mdl == 4 || mdl == 10) ? memset(wg_base + chosen * 8192, 0, 8192);
+  ws = (mdl == 0) ? find_nearest_sample(nt) : -1;
+  a[25] = ws;
+  ws >= 0 ? (
+    semi = nt - s_root[ws];
+    a[26] = 0;
+    a[27] = (s_sr[ws] / sr_c) * 2^(semi / 12);
+    a[29] = 0;
+    a[30] = (nt < 98) ? 1 : 0;
+  );
+);
+
+function note_on(ch, nt, vel) (
+  nt >= 0 && nt < 128 ? (note_vis[nt] = max(0.35, vel / 127); last_note = nt;);
+  mx_note_layer(ch, nt, vel, 0, floor(slider13 + 0.5));
+  mx_layers >= 2 ? mx_note_layer(ch, nt, vel, 1, floor(slider20 + 0.5));
+  mx_layers == 4 ? (
+    mx_note_layer(ch, nt, vel, 2, floor(slider21 + 0.5));
+    mx_note_layer(ch, nt, vel, 3, floor(slider22 + 0.5));
+  );
+);
+
+function event(st, nt, vel) local(ch, cmd, j, a) (
+  ch = st & 15; cmd = st & 240;
+  cmd == 144 && vel > 0 ? note_on(ch, nt, vel) :
+  (cmd == 128 || (cmd == 144 && vel == 0)) ? release_note(ch, nt) :
+  cmd == 224 ? (bend[ch] = ((nt + 128 * vel) - 8192) / 8192 * 2;) :
+  cmd == 176 ? (
+    nt == 11 ? (expr_mem[ch] = vel / 127;) :
+    nt == 1  ? (mod_mem[ch] = vel / 127;) :
+    nt == 64 ? (
+      pedals[ch] = vel >= 64;
+      !pedals[ch] ? (
+        j = 0;
+        loop(V, a = vm + j * stride; a[0] && a[2] == ch && !a[3] ? a[4] = 1; j += 1;);
+      );
+    ) :
+    (nt == 120 || nt == 123) ? (
+      j = 0;
+      loop(V, a = vm + j * stride; a[2] == ch ? a[0] = 0; j += 1;);
+      pedals[ch] = 0;
+      memset(note_vis, 0, 128);
+    );
+  );
+);
+
+function q_note(n, v) (
+  ui_qn[ui_qw] = n; ui_qv[ui_qw] = v; ui_qw = (ui_qw + 1) & 31;
+);
+
+// --- Preset Table (104 curated NIVAL presets) ---
+pre[0]=3.2;pre[1]=1;pre[2]=1400;pre[3]=78;pre[4]=10;pre[5]=26;pre[6]=1.6;pre[7]=56;pre[8]=44;pre[9]=72;pre[10]=85;pre[11]=0;pre[12]=0;pre[13]=36;pre[14]=14;pre[15]=64;pre[16]=4.2;pre[17]=14;pre[18]=0;pre[19]=7;pre[20]=4;pre[21]=3;pre[22]=0;pre[23]=0;pre[24]=0;pre[25]=16;pre[26]=0;pre[27]=340;
+pre[32]=1.6;pre[33]=0;pre[34]=680;pre[35]=84;pre[36]=4;pre[37]=0;pre[38]=0.4;pre[39]=24;pre[40]=12;pre[41]=28;pre[42]=88;pre[43]=0;pre[44]=0;pre[45]=0;pre[46]=34;pre[47]=46;pre[48]=1.4;pre[49]=0;pre[50]=0;pre[51]=7;pre[52]=4;pre[53]=3;pre[54]=0;pre[55]=0;pre[56]=0;pre[57]=0;pre[58]=0;pre[59]=340;
+pre[64]=2.4;pre[65]=6;pre[66]=980;pre[67]=58;pre[68]=42;pre[69]=12;pre[70]=1.2;pre[71]=42;pre[72]=28;pre[73]=48;pre[74]=70;pre[75]=0;pre[76]=0;pre[77]=14;pre[78]=8;pre[79]=72;pre[80]=2.6;pre[81]=8;pre[82]=0;pre[83]=7;pre[84]=4;pre[85]=3;pre[86]=0;pre[87]=0;pre[88]=0;pre[89]=8;pre[90]=0;pre[91]=340;
+pre[96]=3.8;pre[97]=2;pre[98]=1750;pre[99]=86;pre[100]=8;pre[101]=48;pre[102]=3.4;pre[103]=72;pre[104]=58;pre[105]=82;pre[106]=90;pre[107]=0;pre[108]=0;pre[109]=68;pre[110]=18;pre[111]=58;pre[112]=5.8;pre[113]=22;pre[114]=0;pre[115]=7;pre[116]=4;pre[117]=3;pre[118]=0;pre[119]=0;pre[120]=0;pre[121]=28;pre[122]=0;pre[123]=380;
+pre[128]=2.1;pre[129]=0;pre[130]=900;pre[131]=82;pre[132]=8;pre[133]=34;pre[134]=2;pre[135]=74;pre[136]=40;pre[137]=62;pre[138]=86;pre[139]=0;pre[140]=0;pre[141]=28;pre[142]=14;pre[143]=50;pre[144]=3.4;pre[145]=48;pre[146]=0;pre[147]=7;pre[148]=4;pre[149]=3;pre[150]=0;pre[151]=0;pre[152]=0;pre[153]=18;pre[154]=0;pre[155]=285;
+pre[160]=4.2;pre[161]=18;pre[162]=2200;pre[163]=74;pre[164]=16;pre[165]=22;pre[166]=3.2;pre[167]=76;pre[168]=56;pre[169]=84;pre[170]=82;pre[171]=0;pre[172]=0;pre[173]=42;pre[174]=18;pre[175]=68;pre[176]=5.5;pre[177]=18;pre[178]=1;pre[179]=7;pre[180]=4;pre[181]=3;pre[182]=38;pre[183]=0;pre[184]=0;pre[185]=20;pre[186]=0;pre[187]=340;
+pre[192]=3.5;pre[193]=2;pre[194]=1650;pre[195]=80;pre[196]=12;pre[197]=24;pre[198]=2.4;pre[199]=70;pre[200]=46;pre[201]=74;pre[202]=84;pre[203]=0;pre[204]=0;pre[205]=30;pre[206]=12;pre[207]=66;pre[208]=4;pre[209]=24;pre[210]=1;pre[211]=4;pre[212]=4;pre[213]=3;pre[214]=44;pre[215]=0;pre[216]=0;pre[217]=22;pre[218]=0;pre[219]=320;
+pre[224]=4.8;pre[225]=12;pre[226]=2600;pre[227]=78;pre[228]=14;pre[229]=36;pre[230]=4.2;pre[231]=86;pre[232]=64;pre[233]=88;pre[234]=84;pre[235]=0;pre[236]=0;pre[237]=54;pre[238]=22;pre[239]=74;pre[240]=6.4;pre[241]=24;pre[242]=2;pre[243]=2;pre[244]=7;pre[245]=15;pre[246]=42;pre[247]=36;pre[248]=14;pre[249]=32;pre[250]=24;pre[251]=340;
+pre[256]=5.2;pre[257]=1;pre[258]=2800;pre[259]=88;pre[260]=6;pre[261]=30;pre[262]=2.8;pre[263]=78;pre[264]=66;pre[265]=90;pre[266]=92;pre[267]=0;pre[268]=3;pre[269]=48;pre[270]=20;pre[271]=68;pre[272]=6.5;pre[273]=20;pre[274]=0;pre[275]=7;pre[276]=4;pre[277]=3;pre[278]=0;pre[279]=0;pre[280]=0;pre[281]=34;pre[282]=0;pre[283]=420;
+pre[288]=2.6;pre[289]=3;pre[290]=1250;pre[291]=72;pre[292]=22;pre[293]=16;pre[294]=1.8;pre[295]=52;pre[296]=40;pre[297]=64;pre[298]=78;pre[299]=0;pre[300]=2;pre[301]=24;pre[302]=10;pre[303]=70;pre[304]=3.6;pre[305]=12;pre[306]=0;pre[307]=7;pre[308]=4;pre[309]=3;pre[310]=0;pre[311]=0;pre[312]=0;pre[313]=12;pre[314]=0;pre[315]=340;
+pre[320]=3.4;pre[321]=2;pre[322]=1600;pre[323]=86;pre[324]=8;pre[325]=44;pre[326]=4.5;pre[327]=80;pre[328]=52;pre[329]=76;pre[330]=88;pre[331]=0;pre[332]=14;pre[333]=52;pre[334]=16;pre[335]=52;pre[336]=4.8;pre[337]=30;pre[338]=0;pre[339]=7;pre[340]=4;pre[341]=3;pre[342]=0;pre[343]=0;pre[344]=18;pre[345]=26;pre[346]=0;pre[347]=360;
+pre[352]=3.8;pre[353]=4;pre[354]=1950;pre[355]=80;pre[356]=12;pre[357]=52;pre[358]=3.2;pre[359]=74;pre[360]=56;pre[361]=82;pre[362]=86;pre[363]=0;pre[364]=9;pre[365]=60;pre[366]=14;pre[367]=64;pre[368]=5.4;pre[369]=22;pre[370]=0;pre[371]=7;pre[372]=4;pre[373]=3;pre[374]=0;pre[375]=0;pre[376]=0;pre[377]=24;pre[378]=22;pre[379]=340;
+pre[384]=1.8;pre[385]=0;pre[386]=750;pre[387]=90;pre[388]=4;pre[389]=28;pre[390]=1.5;pre[391]=66;pre[392]=32;pre[393]=54;pre[394]=92;pre[395]=0;pre[396]=5;pre[397]=20;pre[398]=28;pre[399]=48;pre[400]=2.8;pre[401]=44;pre[402]=0;pre[403]=7;pre[404]=4;pre[405]=3;pre[406]=0;pre[407]=0;pre[408]=0;pre[409]=14;pre[410]=0;pre[411]=245;
+pre[416]=6.4;pre[417]=2;pre[418]=3400;pre[419]=84;pre[420]=10;pre[421]=22;pre[422]=4;pre[423]=84;pre[424]=72;pre[425]=96;pre[426]=88;pre[427]=0;pre[428]=3;pre[429]=56;pre[430]=18;pre[431]=78;pre[432]=7.8;pre[433]=16;pre[434]=0;pre[435]=7;pre[436]=4;pre[437]=3;pre[438]=0;pre[439]=0;pre[440]=0;pre[441]=46;pre[442]=18;pre[443]=340;
+pre[448]=2.2;pre[449]=4;pre[450]=950;pre[451]=64;pre[452]=32;pre[453]=10;pre[454]=1;pre[455]=44;pre[456]=34;pre[457]=56;pre[458]=74;pre[459]=0;pre[460]=1;pre[461]=18;pre[462]=12;pre[463]=76;pre[464]=3;pre[465]=10;pre[466]=0;pre[467]=7;pre[468]=4;pre[469]=3;pre[470]=0;pre[471]=0;pre[472]=0;pre[473]=10;pre[474]=0;pre[475]=340;
+pre[480]=2.9;pre[481]=1;pre[482]=1500;pre[483]=92;pre[484]=4;pre[485]=58;pre[486]=5.5;pre[487]=88;pre[488]=58;pre[489]=84;pre[490]=94;pre[491]=0;pre[492]=14;pre[493]=64;pre[494]=22;pre[495]=46;pre[496]=5.6;pre[497]=38;pre[498]=0;pre[499]=7;pre[500]=4;pre[501]=3;pre[502]=0;pre[503]=0;pre[504]=0;pre[505]=38;pre[506]=46;pre[507]=290;
+pre[512]=3.2;pre[513]=1;pre[514]=1400;pre[515]=74;pre[516]=14;pre[517]=12;pre[518]=1.4;pre[519]=54;pre[520]=38;pre[521]=66;pre[522]=82;pre[523]=0;pre[524]=4;pre[525]=22;pre[526]=12;pre[527]=68;pre[528]=3.8;pre[529]=14;pre[530]=0;pre[531]=7;pre[532]=4;pre[533]=3;pre[534]=0;pre[535]=0;pre[536]=0;pre[537]=18;pre[538]=0;pre[539]=340;
+pre[544]=4.2;pre[545]=4;pre[546]=2100;pre[547]=78;pre[548]=16;pre[549]=24;pre[550]=5.2;pre[551]=86;pre[552]=54;pre[553]=82;pre[554]=84;pre[555]=0;pre[556]=10;pre[557]=42;pre[558]=14;pre[559]=74;pre[560]=5;pre[561]=24;pre[562]=0;pre[563]=7;pre[564]=4;pre[565]=3;pre[566]=0;pre[567]=0;pre[568]=12;pre[569]=28;pre[570]=0;pre[571]=340;
+pre[576]=2.2;pre[577]=0;pre[578]=920;pre[579]=84;pre[580]=8;pre[581]=28;pre[582]=2.2;pre[583]=78;pre[584]=42;pre[585]=68;pre[586]=88;pre[587]=0;pre[588]=4;pre[589]=30;pre[590]=18;pre[591]=54;pre[592]=3.6;pre[593]=48;pre[594]=0;pre[595]=7;pre[596]=4;pre[597]=3;pre[598]=0;pre[599]=0;pre[600]=0;pre[601]=22;pre[602]=0;pre[603]=315;
+pre[608]=3.6;pre[609]=2;pre[610]=1550;pre[611]=68;pre[612]=26;pre[613]=14;pre[614]=2;pre[615]=62;pre[616]=48;pre[617]=76;pre[618]=76;pre[619]=0;pre[620]=12;pre[621]=28;pre[622]=10;pre[623]=80;pre[624]=4.4;pre[625]=12;pre[626]=0;pre[627]=7;pre[628]=4;pre[629]=3;pre[630]=0;pre[631]=0;pre[632]=0;pre[633]=14;pre[634]=0;pre[635]=340;
+pre[640]=4;pre[641]=2;pre[642]=1900;pre[643]=82;pre[644]=10;pre[645]=32;pre[646]=2.8;pre[647]=76;pre[648]=52;pre[649]=80;pre[650]=86;pre[651]=0;pre[652]=4;pre[653]=46;pre[654]=16;pre[655]=64;pre[656]=4.8;pre[657]=20;pre[658]=1;pre[659]=3;pre[660]=4;pre[661]=3;pre[662]=45;pre[663]=0;pre[664]=0;pre[665]=26;pre[666]=0;pre[667]=340;
+pre[672]=2.5;pre[673]=5;pre[674]=1450;pre[675]=64;pre[676]=34;pre[677]=22;pre[678]=3;pre[679]=74;pre[680]=54;pre[681]=82;pre[682]=74;pre[683]=0;pre[684]=10;pre[685]=44;pre[686]=16;pre[687]=62;pre[688]=5.2;pre[689]=26;pre[690]=0;pre[691]=7;pre[692]=4;pre[693]=3;pre[694]=0;pre[695]=0;pre[696]=0;pre[697]=16;pre[698]=42;pre[699]=410;
+pre[704]=2.8;pre[705]=2;pre[706]=1300;pre[707]=80;pre[708]=12;pre[709]=30;pre[710]=3.5;pre[711]=80;pre[712]=44;pre[713]=70;pre[714]=84;pre[715]=0;pre[716]=4;pre[717]=36;pre[718]=18;pre[719]=60;pre[720]=4;pre[721]=42;pre[722]=0;pre[723]=7;pre[724]=4;pre[725]=3;pre[726]=0;pre[727]=0;pre[728]=16;pre[729]=30;pre[730]=0;pre[731]=260;
+pre[736]=3.4;pre[737]=3;pre[738]=1750;pre[739]=78;pre[740]=14;pre[741]=28;pre[742]=2.6;pre[743]=74;pre[744]=50;pre[745]=78;pre[746]=84;pre[747]=0;pre[748]=10;pre[749]=40;pre[750]=14;pre[751]=68;pre[752]=4.6;pre[753]=20;pre[754]=1;pre[755]=1;pre[756]=4;pre[757]=3;pre[758]=48;pre[759]=0;pre[760]=0;pre[761]=24;pre[762]=0;pre[763]=340;
+pre[768]=6;pre[769]=45;pre[770]=2800;pre[771]=76;pre[772]=14;pre[773]=26;pre[774]=3.8;pre[775]=82;pre[776]=72;pre[777]=95;pre[778]=84;pre[779]=0;pre[780]=8;pre[781]=58;pre[782]=18;pre[783]=82;pre[784]=7.6;pre[785]=18;pre[786]=0;pre[787]=7;pre[788]=4;pre[789]=3;pre[790]=0;pre[791]=0;pre[792]=0;pre[793]=28;pre[794]=0;pre[795]=340;
+pre[800]=5.5;pre[801]=85;pre[802]=3200;pre[803]=64;pre[804]=28;pre[805]=18;pre[806]=4.2;pre[807]=84;pre[808]=70;pre[809]=92;pre[810]=76;pre[811]=0;pre[812]=8;pre[813]=48;pre[814]=22;pre[815]=86;pre[816]=7.2;pre[817]=14;pre[818]=0;pre[819]=7;pre[820]=4;pre[821]=3;pre[822]=0;pre[823]=0;pre[824]=18;pre[825]=16;pre[826]=24;pre[827]=340;
+pre[832]=3.8;pre[833]=18;pre[834]=1900;pre[835]=82;pre[836]=10;pre[837]=32;pre[838]=2.5;pre[839]=76;pre[840]=64;pre[841]=86;pre[842]=88;pre[843]=0;pre[844]=6;pre[845]=52;pre[846]=16;pre[847]=66;pre[848]=5.4;pre[849]=26;pre[850]=0;pre[851]=7;pre[852]=4;pre[853]=3;pre[854]=0;pre[855]=0;pre[856]=0;pre[857]=32;pre[858]=0;pre[859]=460;
+pre[864]=3.2;pre[865]=24;pre[866]=1600;pre[867]=70;pre[868]=20;pre[869]=12;pre[870]=2.2;pre[871]=64;pre[872]=54;pre[873]=74;pre[874]=78;pre[875]=0;pre[876]=8;pre[877]=26;pre[878]=14;pre[879]=78;pre[880]=4.4;pre[881]=10;pre[882]=0;pre[883]=7;pre[884]=4;pre[885]=3;pre[886]=0;pre[887]=0;pre[888]=0;pre[889]=12;pre[890]=0;pre[891]=340;
+pre[896]=5;pre[897]=22;pre[898]=2500;pre[899]=82;pre[900]=10;pre[901]=30;pre[902]=3.4;pre[903]=80;pre[904]=66;pre[905]=90;pre[906]=86;pre[907]=0;pre[908]=8;pre[909]=54;pre[910]=16;pre[911]=74;pre[912]=6.6;pre[913]=20;pre[914]=1;pre[915]=3;pre[916]=4;pre[917]=3;pre[918]=40;pre[919]=0;pre[920]=0;pre[921]=30;pre[922]=0;pre[923]=340;
+pre[928]=6.2;pre[929]=110;pre[930]=3400;pre[931]=68;pre[932]=22;pre[933]=24;pre[934]=5;pre[935]=88;pre[936]=74;pre[937]=96;pre[938]=78;pre[939]=0;pre[940]=7;pre[941]=62;pre[942]=26;pre[943]=80;pre[944]=8.2;pre[945]=22;pre[946]=0;pre[947]=7;pre[948]=4;pre[949]=3;pre[950]=0;pre[951]=0;pre[952]=0;pre[953]=24;pre[954]=28;pre[955]=340;
+pre[960]=4.8;pre[961]=65;pre[962]=2400;pre[963]=76;pre[964]=16;pre[965]=28;pre[966]=2.8;pre[967]=72;pre[968]=58;pre[969]=84;pre[970]=82;pre[971]=0;pre[972]=8;pre[973]=44;pre[974]=14;pre[975]=76;pre[976]=6;pre[977]=12;pre[978]=0;pre[979]=7;pre[980]=4;pre[981]=3;pre[982]=0;pre[983]=0;pre[984]=0;pre[985]=22;pre[986]=0;pre[987]=340;
+pre[992]=6.8;pre[993]=160;pre[994]=3600;pre[995]=84;pre[996]=12;pre[997]=42;pre[998]=4.6;pre[999]=90;pre[1000]=72;pre[1001]=94;pre[1002]=88;pre[1003]=0;pre[1004]=8;pre[1005]=72;pre[1006]=24;pre[1007]=82;pre[1008]=8;pre[1009]=24;pre[1010]=1;pre[1011]=13;pre[1012]=4;pre[1013]=3;pre[1014]=46;pre[1015]=0;pre[1016]=0;pre[1017]=36;pre[1018]=26;pre[1019]=340;
+pre[1024]=5.5;pre[1025]=140;pre[1026]=2800;pre[1027]=74;pre[1028]=18;pre[1029]=24;pre[1030]=4.8;pre[1031]=84;pre[1032]=64;pre[1033]=88;pre[1034]=82;pre[1035]=0;pre[1036]=7;pre[1037]=56;pre[1038]=28;pre[1039]=74;pre[1040]=6.2;pre[1041]=18;pre[1042]=0;pre[1043]=7;pre[1044]=4;pre[1045]=3;pre[1046]=0;pre[1047]=0;pre[1048]=0;pre[1049]=20;pre[1050]=0;pre[1051]=340;
+pre[1056]=7;pre[1057]=380;pre[1058]=3500;pre[1059]=78;pre[1060]=16;pre[1061]=34;pre[1062]=6;pre[1063]=92;pre[1064]=70;pre[1065]=92;pre[1066]=84;pre[1067]=0;pre[1068]=13;pre[1069]=68;pre[1070]=24;pre[1071]=82;pre[1072]=7.4;pre[1073]=24;pre[1074]=0;pre[1075]=7;pre[1076]=4;pre[1077]=3;pre[1078]=0;pre[1079]=0;pre[1080]=22;pre[1081]=26;pre[1082]=32;pre[1083]=340;
+pre[1088]=6;pre[1089]=220;pre[1090]=2900;pre[1091]=70;pre[1092]=22;pre[1093]=16;pre[1094]=5.4;pre[1095]=86;pre[1096]=62;pre[1097]=86;pre[1098]=80;pre[1099]=0;pre[1100]=15;pre[1101]=42;pre[1102]=16;pre[1103]=84;pre[1104]=6;pre[1105]=14;pre[1106]=0;pre[1107]=7;pre[1108]=4;pre[1109]=3;pre[1110]=0;pre[1111]=0;pre[1112]=16;pre[1113]=18;pre[1114]=0;pre[1115]=340;
+pre[1120]=4.6;pre[1121]=110;pre[1122]=2300;pre[1123]=76;pre[1124]=18;pre[1125]=26;pre[1126]=3.6;pre[1127]=78;pre[1128]=60;pre[1129]=84;pre[1130]=82;pre[1131]=0;pre[1132]=11;pre[1133]=48;pre[1134]=46;pre[1135]=66;pre[1136]=5.8;pre[1137]=20;pre[1138]=1;pre[1139]=6;pre[1140]=4;pre[1141]=3;pre[1142]=48;pre[1143]=0;pre[1144]=0;pre[1145]=24;pre[1146]=0;pre[1147]=340;
+pre[1152]=5.2;pre[1153]=180;pre[1154]=2600;pre[1155]=84;pre[1156]=10;pre[1157]=38;pre[1158]=3;pre[1159]=80;pre[1160]=64;pre[1161]=88;pre[1162]=88;pre[1163]=0;pre[1164]=6;pre[1165]=64;pre[1166]=20;pre[1167]=60;pre[1168]=6.8;pre[1169]=22;pre[1170]=0;pre[1171]=7;pre[1172]=4;pre[1173]=3;pre[1174]=0;pre[1175]=0;pre[1176]=0;pre[1177]=42;pre[1178]=0;pre[1179]=340;
+pre[1184]=7.8;pre[1185]=520;pre[1186]=4000;pre[1187]=72;pre[1188]=24;pre[1189]=36;pre[1190]=6.5;pre[1191]=94;pre[1192]=74;pre[1193]=96;pre[1194]=80;pre[1195]=0;pre[1196]=13;pre[1197]=74;pre[1198]=30;pre[1199]=78;pre[1200]=8.5;pre[1201]=28;pre[1202]=0;pre[1203]=7;pre[1204]=4;pre[1205]=3;pre[1206]=0;pre[1207]=0;pre[1208]=0;pre[1209]=16;pre[1210]=52;pre[1211]=520;
+pre[1216]=6.5;pre[1217]=260;pre[1218]=3200;pre[1219]=78;pre[1220]=16;pre[1221]=34;pre[1222]=5.2;pre[1223]=90;pre[1224]=68;pre[1225]=90;pre[1226]=84;pre[1227]=0;pre[1228]=7;pre[1229]=64;pre[1230]=26;pre[1231]=78;pre[1232]=7;pre[1233]=22;pre[1234]=2;pre[1235]=13;pre[1236]=6;pre[1237]=9;pre[1238]=45;pre[1239]=42;pre[1240]=20;pre[1241]=30;pre[1242]=30;pre[1243]=340;
+pre[1248]=7.4;pre[1249]=320;pre[1250]=3800;pre[1251]=76;pre[1252]=18;pre[1253]=40;pre[1254]=5.8;pre[1255]=92;pre[1256]=72;pre[1257]=94;pre[1258]=82;pre[1259]=0;pre[1260]=15;pre[1261]=70;pre[1262]=38;pre[1263]=84;pre[1264]=8;pre[1265]=26;pre[1266]=2;pre[1267]=7;pre[1268]=13;pre[1269]=3;pre[1270]=52;pre[1271]=38;pre[1272]=0;pre[1273]=38;pre[1274]=38;pre[1275]=340;
+pre[1280]=1.8;pre[1281]=0;pre[1282]=750;pre[1283]=84;pre[1284]=8;pre[1285]=32;pre[1286]=2.2;pre[1287]=82;pre[1288]=44;pre[1289]=68;pre[1290]=88;pre[1291]=0;pre[1292]=1;pre[1293]=30;pre[1294]=16;pre[1295]=54;pre[1296]=3.4;pre[1297]=56;pre[1298]=0;pre[1299]=7;pre[1300]=4;pre[1301]=3;pre[1302]=0;pre[1303]=0;pre[1304]=0;pre[1305]=20;pre[1306]=0;pre[1307]=270;
+pre[1312]=1.4;pre[1313]=0;pre[1314]=580;pre[1315]=90;pre[1316]=4;pre[1317]=28;pre[1318]=1.6;pre[1319]=78;pre[1320]=36;pre[1321]=60;pre[1322]=92;pre[1323]=0;pre[1324]=14;pre[1325]=24;pre[1326]=24;pre[1327]=46;pre[1328]=2.8;pre[1329]=60;pre[1330]=0;pre[1331]=7;pre[1332]=4;pre[1333]=3;pre[1334]=0;pre[1335]=0;pre[1336]=0;pre[1337]=18;pre[1338]=0;pre[1339]=215;
+pre[1344]=1.6;pre[1345]=1;pre[1346]=640;pre[1347]=80;pre[1348]=14;pre[1349]=40;pre[1350]=2.8;pre[1351]=84;pre[1352]=48;pre[1353]=74;pre[1354]=84;pre[1355]=0;pre[1356]=2;pre[1357]=38;pre[1358]=14;pre[1359]=52;pre[1360]=3.8;pre[1361]=58;pre[1362]=0;pre[1363]=7;pre[1364]=4;pre[1365]=3;pre[1366]=0;pre[1367]=0;pre[1368]=0;pre[1369]=24;pre[1370]=0;pre[1371]=330;
+pre[1376]=2;pre[1377]=0;pre[1378]=820;pre[1379]=78;pre[1380]=12;pre[1381]=20;pre[1382]=2;pre[1383]=80;pre[1384]=42;pre[1385]=68;pre[1386]=84;pre[1387]=0;pre[1388]=4;pre[1389]=28;pre[1390]=16;pre[1391]=60;pre[1392]=3.6;pre[1393]=54;pre[1394]=0;pre[1395]=7;pre[1396]=4;pre[1397]=3;pre[1398]=0;pre[1399]=0;pre[1400]=0;pre[1401]=22;pre[1402]=0;pre[1403]=385;
+pre[1408]=2.4;pre[1409]=0;pre[1410]=980;pre[1411]=84;pre[1412]=8;pre[1413]=44;pre[1414]=2.6;pre[1415]=86;pre[1416]=50;pre[1417]=78;pre[1418]=88;pre[1419]=0;pre[1420]=0;pre[1421]=48;pre[1422]=16;pre[1423]=56;pre[1424]=4.6;pre[1425]=58;pre[1426]=0;pre[1427]=7;pre[1428]=4;pre[1429]=3;pre[1430]=0;pre[1431]=0;pre[1432]=0;pre[1433]=28;pre[1434]=0;pre[1435]=310;
+pre[1440]=2.3;pre[1441]=2;pre[1442]=1050;pre[1443]=74;pre[1444]=18;pre[1445]=30;pre[1446]=4.4;pre[1447]=82;pre[1448]=52;pre[1449]=76;pre[1450]=80;pre[1451]=0;pre[1452]=5;pre[1453]=36;pre[1454]=18;pre[1455]=62;pre[1456]=4.2;pre[1457]=50;pre[1458]=0;pre[1459]=7;pre[1460]=4;pre[1461]=3;pre[1462]=0;pre[1463]=0;pre[1464]=24;pre[1465]=20;pre[1466]=0;pre[1467]=440;
+pre[1472]=3.6;pre[1473]=1;pre[1474]=1800;pre[1475]=86;pre[1476]=8;pre[1477]=36;pre[1478]=3.2;pre[1479]=88;pre[1480]=58;pre[1481]=86;pre[1482]=88;pre[1483]=0;pre[1484]=3;pre[1485]=54;pre[1486]=16;pre[1487]=64;pre[1488]=5.8;pre[1489]=52;pre[1490]=0;pre[1491]=7;pre[1492]=4;pre[1493]=3;pre[1494]=0;pre[1495]=0;pre[1496]=0;pre[1497]=34;pre[1498]=0;pre[1499]=480;
+pre[1504]=2.2;pre[1505]=0;pre[1506]=960;pre[1507]=86;pre[1508]=8;pre[1509]=42;pre[1510]=3.6;pre[1511]=88;pre[1512]=52;pre[1513]=80;pre[1514]=88;pre[1515]=0;pre[1516]=14;pre[1517]=46;pre[1518]=18;pre[1519]=58;pre[1520]=4.6;pre[1521]=62;pre[1522]=2;pre[1523]=4;pre[1524]=9;pre[1525]=0;pre[1526]=48;pre[1527]=34;pre[1528]=0;pre[1529]=28;pre[1530]=18;pre[1531]=250;
+pre[1536]=1.8;pre[1537]=0;pre[1538]=650;pre[1539]=76;pre[1540]=12;pre[1541]=0;pre[1542]=0.6;pre[1543]=28;pre[1544]=14;pre[1545]=32;pre[1546]=84;pre[1547]=0;pre[1548]=1;pre[1549]=0;pre[1550]=22;pre[1551]=54;pre[1552]=1.6;pre[1553]=0;pre[1554]=0;pre[1555]=7;pre[1556]=4;pre[1557]=3;pre[1558]=0;pre[1559]=0;pre[1560]=0;pre[1561]=0;pre[1562]=0;pre[1563]=340;
+pre[1568]=2;pre[1569]=8;pre[1570]=880;pre[1571]=62;pre[1572]=38;pre[1573]=10;pre[1574]=1.2;pre[1575]=40;pre[1576]=26;pre[1577]=46;pre[1578]=72;pre[1579]=0;pre[1580]=2;pre[1581]=12;pre[1582]=8;pre[1583]=68;pre[1584]=2.4;pre[1585]=6;pre[1586]=0;pre[1587]=7;pre[1588]=4;pre[1589]=3;pre[1590]=0;pre[1591]=0;pre[1592]=0;pre[1593]=6;pre[1594]=0;pre[1595]=340;
+pre[1600]=2.4;pre[1601]=2;pre[1602]=980;pre[1603]=66;pre[1604]=30;pre[1605]=8;pre[1606]=1.4;pre[1607]=44;pre[1608]=28;pre[1609]=50;pre[1610]=74;pre[1611]=0;pre[1612]=12;pre[1613]=14;pre[1614]=12;pre[1615]=78;pre[1616]=2.6;pre[1617]=8;pre[1618]=0;pre[1619]=7;pre[1620]=4;pre[1621]=3;pre[1622]=0;pre[1623]=0;pre[1624]=0;pre[1625]=8;pre[1626]=0;pre[1627]=340;
+pre[1632]=2.2;pre[1633]=6;pre[1634]=920;pre[1635]=54;pre[1636]=44;pre[1637]=6;pre[1638]=1;pre[1639]=36;pre[1640]=24;pre[1641]=44;pre[1642]=68;pre[1643]=0;pre[1644]=1;pre[1645]=10;pre[1646]=8;pre[1647]=74;pre[1648]=2.2;pre[1649]=4;pre[1650]=0;pre[1651]=7;pre[1652]=4;pre[1653]=3;pre[1654]=0;pre[1655]=0;pre[1656]=0;pre[1657]=6;pre[1658]=0;pre[1659]=340;
+pre[1664]=2.8;pre[1665]=38;pre[1666]=1150;pre[1667]=64;pre[1668]=24;pre[1669]=8;pre[1670]=1.6;pre[1671]=42;pre[1672]=34;pre[1673]=58;pre[1674]=74;pre[1675]=0;pre[1676]=11;pre[1677]=18;pre[1678]=34;pre[1679]=62;pre[1680]=3.2;pre[1681]=10;pre[1682]=0;pre[1683]=7;pre[1684]=4;pre[1685]=3;pre[1686]=0;pre[1687]=0;pre[1688]=0;pre[1689]=8;pre[1690]=0;pre[1691]=340;
+pre[1696]=1.2;pre[1697]=0;pre[1698]=460;pre[1699]=80;pre[1700]=10;pre[1701]=14;pre[1702]=0.8;pre[1703]=34;pre[1704]=18;pre[1705]=36;pre[1706]=86;pre[1707]=0;pre[1708]=5;pre[1709]=12;pre[1710]=16;pre[1711]=44;pre[1712]=1.8;pre[1713]=10;pre[1714]=0;pre[1715]=7;pre[1716]=4;pre[1717]=3;pre[1718]=0;pre[1719]=0;pre[1720]=0;pre[1721]=6;pre[1722]=0;pre[1723]=340;
+pre[1728]=3.4;pre[1729]=42;pre[1730]=1450;pre[1731]=68;pre[1732]=22;pre[1733]=16;pre[1734]=1.8;pre[1735]=52;pre[1736]=38;pre[1737]=62;pre[1738]=78;pre[1739]=0;pre[1740]=6;pre[1741]=24;pre[1742]=14;pre[1743]=64;pre[1744]=3.8;pre[1745]=8;pre[1746]=0;pre[1747]=7;pre[1748]=4;pre[1749]=3;pre[1750]=0;pre[1751]=0;pre[1752]=0;pre[1753]=16;pre[1754]=0;pre[1755]=340;
+pre[1760]=2.4;pre[1761]=1;pre[1762]=980;pre[1763]=74;pre[1764]=16;pre[1765]=10;pre[1766]=1.2;pre[1767]=46;pre[1768]=22;pre[1769]=42;pre[1770]=82;pre[1771]=0;pre[1772]=0;pre[1773]=12;pre[1774]=12;pre[1775]=66;pre[1776]=2.4;pre[1777]=8;pre[1778]=1;pre[1779]=4;pre[1780]=4;pre[1781]=3;pre[1782]=46;pre[1783]=0;pre[1784]=0;pre[1785]=10;pre[1786]=0;pre[1787]=340;
+pre[1792]=5.2;pre[1793]=14;pre[1794]=2600;pre[1795]=80;pre[1796]=12;pre[1797]=36;pre[1798]=4.2;pre[1799]=88;pre[1800]=64;pre[1801]=90;pre[1802]=86;pre[1803]=0;pre[1804]=0;pre[1805]=58;pre[1806]=22;pre[1807]=76;pre[1808]=6.8;pre[1809]=24;pre[1810]=2;pre[1811]=4;pre[1812]=7;pre[1813]=3;pre[1814]=44;pre[1815]=38;pre[1816]=12;pre[1817]=34;pre[1818]=24;pre[1819]=340;
+pre[1824]=5.8;pre[1825]=32;pre[1826]=2900;pre[1827]=82;pre[1828]=14;pre[1829]=34;pre[1830]=4.6;pre[1831]=90;pre[1832]=66;pre[1833]=92;pre[1834]=86;pre[1835]=0;pre[1836]=1;pre[1837]=60;pre[1838]=20;pre[1839]=74;pre[1840]=7.2;pre[1841]=22;pre[1842]=2;pre[1843]=8;pre[1844]=13;pre[1845]=6;pre[1846]=48;pre[1847]=44;pre[1848]=16;pre[1849]=36;pre[1850]=28;pre[1851]=340;
+pre[1856]=4.8;pre[1857]=18;pre[1858]=2400;pre[1859]=78;pre[1860]=16;pre[1861]=42;pre[1862]=4.4;pre[1863]=86;pre[1864]=60;pre[1865]=86;pre[1866]=84;pre[1867]=0;pre[1868]=12;pre[1869]=56;pre[1870]=16;pre[1871]=78;pre[1872]=6.2;pre[1873]=20;pre[1874]=2;pre[1875]=9;pre[1876]=10;pre[1877]=15;pre[1878]=42;pre[1879]=40;pre[1880]=14;pre[1881]=30;pre[1882]=22;pre[1883]=340;
+pre[1888]=5.6;pre[1889]=24;pre[1890]=2800;pre[1891]=84;pre[1892]=12;pre[1893]=32;pre[1894]=4;pre[1895]=88;pre[1896]=68;pre[1897]=92;pre[1898]=88;pre[1899]=0;pre[1900]=3;pre[1901]=62;pre[1902]=34;pre[1903]=72;pre[1904]=7.4;pre[1905]=26;pre[1906]=2;pre[1907]=11;pre[1908]=7;pre[1909]=8;pre[1910]=38;pre[1911]=46;pre[1912]=18;pre[1913]=38;pre[1914]=26;pre[1915]=340;
+pre[1920]=4.6;pre[1921]=10;pre[1922]=2300;pre[1923]=76;pre[1924]=16;pre[1925]=38;pre[1926]=4.8;pre[1927]=88;pre[1928]=62;pre[1929]=88;pre[1930]=82;pre[1931]=0;pre[1932]=0;pre[1933]=54;pre[1934]=20;pre[1935]=72;pre[1936]=6.4;pre[1937]=28;pre[1938]=2;pre[1939]=13;pre[1940]=9;pre[1941]=4;pre[1942]=46;pre[1943]=32;pre[1944]=22;pre[1945]=42;pre[1946]=44;pre[1947]=340;
+pre[1952]=4;pre[1953]=4;pre[1954]=2000;pre[1955]=84;pre[1956]=10;pre[1957]=40;pre[1958]=3.8;pre[1959]=86;pre[1960]=56;pre[1961]=84;pre[1962]=88;pre[1963]=0;pre[1964]=14;pre[1965]=52;pre[1966]=18;pre[1967]=68;pre[1968]=5.6;pre[1969]=34;pre[1970]=2;pre[1971]=2;pre[1972]=10;pre[1973]=7;pre[1974]=44;pre[1975]=36;pre[1976]=14;pre[1977]=32;pre[1978]=20;pre[1979]=305;
+pre[1984]=6.4;pre[1985]=42;pre[1986]=3200;pre[1987]=84;pre[1988]=12;pre[1989]=36;pre[1990]=4.8;pre[1991]=92;pre[1992]=70;pre[1993]=94;pre[1994]=88;pre[1995]=0;pre[1996]=6;pre[1997]=68;pre[1998]=22;pre[1999]=80;pre[2000]=7.8;pre[2001]=22;pre[2002]=2;pre[2003]=8;pre[2004]=9;pre[2005]=15;pre[2006]=50;pre[2007]=45;pre[2008]=16;pre[2009]=44;pre[2010]=30;pre[2011]=340;
+pre[2016]=5.8;pre[2017]=20;pre[2018]=3000;pre[2019]=78;pre[2020]=14;pre[2021]=38;pre[2022]=4.2;pre[2023]=88;pre[2024]=66;pre[2025]=90;pre[2026]=84;pre[2027]=0;pre[2028]=0;pre[2029]=62;pre[2030]=20;pre[2031]=80;pre[2032]=7.2;pre[2033]=20;pre[2034]=2;pre[2035]=15;pre[2036]=7;pre[2037]=2;pre[2038]=45;pre[2039]=40;pre[2040]=14;pre[2041]=36;pre[2042]=28;pre[2043]=340;
+pre[2048]=1.8;pre[2049]=0;pre[2050]=520;pre[2051]=80;pre[2052]=12;pre[2053]=0;pre[2054]=0.3;pre[2055]=18;pre[2056]=6;pre[2057]=22;pre[2058]=84;pre[2059]=0;pre[2060]=0;pre[2061]=0;pre[2062]=18;pre[2063]=60;pre[2064]=1.2;pre[2065]=0;pre[2066]=0;pre[2067]=7;pre[2068]=4;pre[2069]=3;pre[2070]=0;pre[2071]=0;pre[2072]=0;pre[2073]=0;pre[2074]=0;pre[2075]=340;
+pre[2080]=1.2;pre[2081]=0;pre[2082]=380;pre[2083]=88;pre[2084]=4;pre[2085]=10;pre[2086]=0.2;pre[2087]=14;pre[2088]=4;pre[2089]=18;pre[2090]=92;pre[2091]=0;pre[2092]=0;pre[2093]=0;pre[2094]=42;pre[2095]=48;pre[2096]=1.0;pre[2097]=0;pre[2098]=0;pre[2099]=7;pre[2100]=4;pre[2101]=3;pre[2102]=0;pre[2103]=0;pre[2104]=0;pre[2105]=0;pre[2106]=0;pre[2107]=340;
+pre[2112]=2.4;pre[2113]=2;pre[2114]=900;pre[2115]=68;pre[2116]=24;pre[2117]=8;pre[2118]=0.8;pre[2119]=32;pre[2120]=16;pre[2121]=36;pre[2122]=76;pre[2123]=0;pre[2124]=0;pre[2125]=8;pre[2126]=12;pre[2127]=70;pre[2128]=1.8;pre[2129]=4;pre[2130]=0;pre[2131]=7;pre[2132]=4;pre[2133]=3;pre[2134]=0;pre[2135]=0;pre[2136]=0;pre[2137]=0;pre[2138]=0;pre[2139]=340;
+pre[2144]=1.5;pre[2145]=4;pre[2146]=600;pre[2147]=58;pre[2148]=38;pre[2149]=0;pre[2150]=0.5;pre[2151]=22;pre[2152]=10;pre[2153]=28;pre[2154]=68;pre[2155]=0;pre[2156]=0;pre[2157]=0;pre[2158]=8;pre[2159]=74;pre[2160]=1.4;pre[2161]=0;pre[2162]=0;pre[2163]=7;pre[2164]=4;pre[2165]=3;pre[2166]=0;pre[2167]=0;pre[2168]=0;pre[2169]=0;pre[2170]=0;pre[2171]=340;
+pre[2176]=2.0;pre[2177]=0;pre[2178]=760;pre[2179]=74;pre[2180]=22;pre[2181]=24;pre[2182]=1.0;pre[2183]=40;pre[2184]=18;pre[2185]=42;pre[2186]=78;pre[2187]=0;pre[2188]=0;pre[2189]=14;pre[2190]=16;pre[2191]=64;pre[2192]=2.2;pre[2193]=10;pre[2194]=0;pre[2195]=7;pre[2196]=4;pre[2197]=3;pre[2198]=0;pre[2199]=0;pre[2200]=0;pre[2201]=0;pre[2202]=0;pre[2203]=250;
+pre[2208]=2.2;pre[2209]=8;pre[2210]=950;pre[2211]=42;pre[2212]=62;pre[2213]=0;pre[2214]=1.2;pre[2215]=36;pre[2216]=26;pre[2217]=50;pre[2218]=52;pre[2219]=0;pre[2220]=0;pre[2221]=6;pre[2222]=4;pre[2223]=82;pre[2224]=2.8;pre[2225]=8;pre[2226]=0;pre[2227]=7;pre[2228]=4;pre[2229]=3;pre[2230]=0;pre[2231]=0;pre[2232]=0;pre[2233]=0;pre[2234]=0;pre[2235]=340;
+pre[2240]=2.8;pre[2241]=12;pre[2242]=1200;pre[2243]=38;pre[2244]=72;pre[2245]=6;pre[2246]=1.8;pre[2247]=44;pre[2248]=34;pre[2249]=60;pre[2250]=46;pre[2251]=0;pre[2252]=0;pre[2253]=12;pre[2254]=4;pre[2255]=86;pre[2256]=3.4;pre[2257]=12;pre[2258]=0;pre[2259]=7;pre[2260]=4;pre[2261]=3;pre[2262]=0;pre[2263]=0;pre[2264]=0;pre[2265]=0;pre[2266]=0;pre[2267]=360;
+pre[2272]=1.9;pre[2273]=6;pre[2274]=820;pre[2275]=48;pre[2276]=56;pre[2277]=10;pre[2278]=1.4;pre[2279]=48;pre[2280]=24;pre[2281]=46;pre[2282]=58;pre[2283]=0;pre[2284]=0;pre[2285]=10;pre[2286]=6;pre[2287]=78;pre[2288]=2.4;pre[2289]=6;pre[2290]=0;pre[2291]=7;pre[2292]=4;pre[2293]=3;pre[2294]=0;pre[2295]=0;pre[2296]=0;pre[2297]=0;pre[2298]=0;pre[2299]=340;
+pre[2304]=2.6;pre[2305]=15;pre[2306]=1100;pre[2307]=34;pre[2308]=68;pre[2309]=0;pre[2310]=2.2;pre[2311]=40;pre[2312]=30;pre[2313]=56;pre[2314]=42;pre[2315]=0;pre[2316]=0;pre[2317]=8;pre[2318]=2;pre[2319]=92;pre[2320]=3.2;pre[2321]=14;pre[2322]=0;pre[2323]=7;pre[2324]=4;pre[2325]=3;pre[2326]=0;pre[2327]=0;pre[2328]=10;pre[2329]=0;pre[2330]=0;pre[2331]=410;
+pre[2336]=3.4;pre[2337]=18;pre[2338]=1500;pre[2339]=36;pre[2340]=76;pre[2341]=0;pre[2342]=1.6;pre[2343]=52;pre[2344]=38;pre[2345]=66;pre[2346]=44;pre[2347]=0;pre[2348]=0;pre[2349]=16;pre[2350]=4;pre[2351]=96;pre[2352]=4.2;pre[2353]=10;pre[2354]=0;pre[2355]=7;pre[2356]=4;pre[2357]=3;pre[2358]=0;pre[2359]=0;pre[2360]=0;pre[2361]=10;pre[2362]=0;pre[2363]=340;
+pre[2368]=4.0;pre[2369]=16;pre[2370]=2100;pre[2371]=72;pre[2372]=18;pre[2373]=20;pre[2374]=2.8;pre[2375]=74;pre[2376]=56;pre[2377]=82;pre[2378]=80;pre[2379]=0;pre[2380]=0;pre[2381]=48;pre[2382]=14;pre[2383]=68;pre[2384]=5.6;pre[2385]=16;pre[2386]=1;pre[2387]=7;pre[2388]=4;pre[2389]=3;pre[2390]=42;pre[2391]=0;pre[2392]=0;pre[2393]=16;pre[2394]=0;pre[2395]=340;
+pre[2400]=4.6;pre[2401]=28;pre[2402]=2500;pre[2403]=62;pre[2404]=30;pre[2405]=16;pre[2406]=3.4;pre[2407]=80;pre[2408]=62;pre[2409]=86;pre[2410]=72;pre[2411]=0;pre[2412]=0;pre[2413]=54;pre[2414]=18;pre[2415]=74;pre[2416]=6.4;pre[2417]=14;pre[2418]=1;pre[2419]=7;pre[2420]=4;pre[2421]=3;pre[2422]=52;pre[2423]=0;pre[2424]=14;pre[2425]=14;pre[2426]=0;pre[2427]=340;
+pre[2432]=3.4;pre[2433]=8;pre[2434]=1800;pre[2435]=78;pre[2436]=14;pre[2437]=32;pre[2438]=2.4;pre[2439]=70;pre[2440]=48;pre[2441]=76;pre[2442]=84;pre[2443]=0;pre[2444]=0;pre[2445]=42;pre[2446]=16;pre[2447]=64;pre[2448]=4.8;pre[2449]=18;pre[2450]=1;pre[2451]=7;pre[2452]=4;pre[2453]=3;pre[2454]=34;pre[2455]=0;pre[2456]=0;pre[2457]=16;pre[2458]=0;pre[2459]=340;
+pre[2464]=5.4;pre[2465]=45;pre[2466]=3000;pre[2467]=68;pre[2468]=22;pre[2469]=26;pre[2470]=4.0;pre[2471]=86;pre[2472]=68;pre[2473]=92;pre[2474]=78;pre[2475]=0;pre[2476]=0;pre[2477]=66;pre[2478]=22;pre[2479]=76;pre[2480]=7.4;pre[2481]=20;pre[2482]=1;pre[2483]=7;pre[2484]=4;pre[2485]=3;pre[2486]=58;pre[2487]=0;pre[2488]=0;pre[2489]=24;pre[2490]=18;pre[2491]=340;
+pre[2496]=3.0;pre[2497]=22;pre[2498]=1400;pre[2499]=58;pre[2500]=36;pre[2501]=10;pre[2502]=2.0;pre[2503]=58;pre[2504]=36;pre[2505]=60;pre[2506]=68;pre[2507]=0;pre[2508]=0;pre[2509]=26;pre[2510]=12;pre[2511]=72;pre[2512]=3.8;pre[2513]=8;pre[2514]=1;pre[2515]=7;pre[2516]=4;pre[2517]=3;pre[2518]=46;pre[2519]=0;pre[2520]=0;pre[2521]=8;pre[2522]=0;pre[2523]=340;
+pre[2528]=3.8;pre[2529]=6;pre[2530]=2000;pre[2531]=76;pre[2532]=18;pre[2533]=30;pre[2534]=2.8;pre[2535]=82;pre[2536]=58;pre[2537]=84;pre[2538]=82;pre[2539]=0;pre[2540]=0;pre[2541]=46;pre[2542]=14;pre[2543]=60;pre[2544]=5.8;pre[2545]=22;pre[2546]=0;pre[2547]=7;pre[2548]=4;pre[2549]=3;pre[2550]=0;pre[2551]=0;pre[2552]=26;pre[2553]=14;pre[2554]=68;pre[2555]=360;
+pre[2560]=2.8;pre[2561]=2;pre[2562]=1600;pre[2563]=86;pre[2564]=8;pre[2565]=48;pre[2566]=3.6;pre[2567]=88;pre[2568]=52;pre[2569]=80;pre[2570]=90;pre[2571]=0;pre[2572]=0;pre[2573]=58;pre[2574]=20;pre[2575]=52;pre[2576]=5.2;pre[2577]=28;pre[2578]=0;pre[2579]=7;pre[2580]=4;pre[2581]=3;pre[2582]=0;pre[2583]=0;pre[2584]=18;pre[2585]=24;pre[2586]=76;pre[2587]=290;
+pre[2592]=4.8;pre[2593]=24;pre[2594]=2600;pre[2595]=60;pre[2596]=40;pre[2597]=22;pre[2598]=4.4;pre[2599]=86;pre[2600]=66;pre[2601]=90;pre[2602]=68;pre[2603]=0;pre[2604]=0;pre[2605]=52;pre[2606]=12;pre[2607]=72;pre[2608]=6.8;pre[2609]=24;pre[2610]=0;pre[2611]=7;pre[2612]=4;pre[2613]=3;pre[2614]=0;pre[2615]=0;pre[2616]=48;pre[2617]=12;pre[2618]=62;pre[2619]=440;
+pre[2624]=2.2;pre[2625]=0;pre[2626]=1200;pre[2627]=82;pre[2628]=14;pre[2629]=40;pre[2630]=2.2;pre[2631]=78;pre[2632]=42;pre[2633]=68;pre[2634]=86;pre[2635]=0;pre[2636]=0;pre[2637]=38;pre[2638]=18;pre[2639]=54;pre[2640]=4.0;pre[2641]=34;pre[2642]=0;pre[2643]=7;pre[2644]=4;pre[2645]=3;pre[2646]=0;pre[2647]=0;pre[2648]=20;pre[2649]=18;pre[2650]=58;pre[2651]=210;
+pre[2656]=5.8;pre[2657]=40;pre[2658]=3200;pre[2659]=70;pre[2660]=26;pre[2661]=36;pre[2662]=5.0;pre[2663]=92;pre[2664]=72;pre[2665]=94;pre[2666]=76;pre[2667]=0;pre[2668]=0;pre[2669]=68;pre[2670]=16;pre[2671]=66;pre[2672]=7.8;pre[2673]=26;pre[2674]=0;pre[2675]=7;pre[2676]=4;pre[2677]=3;pre[2678]=0;pre[2679]=0;pre[2680]=36;pre[2681]=20;pre[2682]=84;pre[2683]=480;
+pre[2688]=1.4;pre[2689]=0;pre[2690]=520;pre[2691]=82;pre[2692]=12;pre[2693]=16;pre[2694]=1.4;pre[2695]=74;pre[2696]=22;pre[2697]=44;pre[2698]=84;pre[2699]=0;pre[2700]=0;pre[2701]=12;pre[2702]=24;pre[2703]=54;pre[2704]=2.2;pre[2705]=54;pre[2706]=0;pre[2707]=7;pre[2708]=4;pre[2709]=3;pre[2710]=0;pre[2711]=0;pre[2712]=0;pre[2713]=0;pre[2714]=0;pre[2715]=195;
+pre[2720]=1.6;pre[2721]=0;pre[2722]=640;pre[2723]=84;pre[2724]=8;pre[2725]=26;pre[2726]=1.8;pre[2727]=80;pre[2728]=28;pre[2729]=54;pre[2730]=88;pre[2731]=0;pre[2732]=0;pre[2733]=20;pre[2734]=20;pre[2735]=50;pre[2736]=2.8;pre[2737]=58;pre[2738]=0;pre[2739]=7;pre[2740]=4;pre[2741]=3;pre[2742]=0;pre[2743]=0;pre[2744]=0;pre[2745]=0;pre[2746]=0;pre[2747]=235;
+pre[2752]=1.9;pre[2753]=1;pre[2754]=780;pre[2755]=74;pre[2756]=24;pre[2757]=14;pre[2758]=2.6;pre[2759]=76;pre[2760]=32;pre[2761]=58;pre[2762]=78;pre[2763]=0;pre[2764]=0;pre[2765]=18;pre[2766]=28;pre[2767]=62;pre[2768]=3.2;pre[2769]=50;pre[2770]=0;pre[2771]=7;pre[2772]=4;pre[2773]=3;pre[2774]=0;pre[2775]=0;pre[2776]=22;pre[2777]=0;pre[2778]=0;pre[2779]=280;
+pre[2784]=1.1;pre[2785]=0;pre[2786]=420;pre[2787]=88;pre[2788]=6;pre[2789]=22;pre[2790]=1.0;pre[2791]=84;pre[2792]=18;pre[2793]=40;pre[2794]=90;pre[2795]=0;pre[2796]=0;pre[2797]=14;pre[2798]=32;pre[2799]=46;pre[2800]=1.8;pre[2801]=62;pre[2802]=0;pre[2803]=7;pre[2804]=4;pre[2805]=3;pre[2806]=0;pre[2807]=0;pre[2808]=0;pre[2809]=0;pre[2810]=0;pre[2811]=155;
+pre[2816]=2.3;pre[2817]=0;pre[2818]=960;pre[2819]=80;pre[2820]=14;pre[2821]=34;pre[2822]=2.0;pre[2823]=86;pre[2824]=40;pre[2825]=68;pre[2826]=86;pre[2827]=0;pre[2828]=0;pre[2829]=32;pre[2830]=16;pre[2831]=58;pre[2832]=4.0;pre[2833]=56;pre[2834]=0;pre[2835]=7;pre[2836]=4;pre[2837]=3;pre[2838]=0;pre[2839]=0;pre[2840]=0;pre[2841]=16;pre[2842]=0;pre[2843]=315;
+pre[2848]=3.6;pre[2849]=2;pre[2850]=1800;pre[2851]=80;pre[2852]=14;pre[2853]=28;pre[2854]=2.2;pre[2855]=76;pre[2856]=56;pre[2857]=84;pre[2858]=84;pre[2859]=0;pre[2860]=0;pre[2861]=44;pre[2862]=14;pre[2863]=64;pre[2864]=6.0;pre[2865]=18;pre[2866]=0;pre[2867]=7;pre[2868]=4;pre[2869]=3;pre[2870]=0;pre[2871]=0;pre[2872]=0;pre[2873]=72;pre[2874]=0;pre[2875]=380;
+pre[2880]=4.2;pre[2881]=4;pre[2882]=2200;pre[2883]=84;pre[2884]=10;pre[2885]=36;pre[2886]=2.6;pre[2887]=82;pre[2888]=60;pre[2889]=88;pre[2890]=88;pre[2891]=0;pre[2892]=0;pre[2893]=52;pre[2894]=16;pre[2895]=62;pre[2896]=6.6;pre[2897]=22;pre[2898]=0;pre[2899]=7;pre[2900]=4;pre[2901]=3;pre[2902]=0;pre[2903]=0;pre[2904]=0;pre[2905]=84;pre[2906]=0;pre[2907]=340;
+pre[2912]=3.0;pre[2913]=0;pre[2914]=1500;pre[2915]=76;pre[2916]=20;pre[2917]=20;pre[2918]=1.8;pre[2919]=68;pre[2920]=46;pre[2921]=74;pre[2922]=80;pre[2923]=0;pre[2924]=0;pre[2925]=34;pre[2926]=12;pre[2927]=70;pre[2928]=4.8;pre[2929]=14;pre[2930]=0;pre[2931]=7;pre[2932]=4;pre[2933]=3;pre[2934]=0;pre[2935]=0;pre[2936]=0;pre[2937]=66;pre[2938]=0;pre[2939]=320;
+pre[2944]=4.8;pre[2945]=8;pre[2946]=2500;pre[2947]=82;pre[2948]=16;pre[2949]=42;pre[2950]=3.2;pre[2951]=88;pre[2952]=66;pre[2953]=92;pre[2954]=86;pre[2955]=0;pre[2956]=0;pre[2957]=64;pre[2958]=18;pre[2959]=66;pre[2960]=7.4;pre[2961]=24;pre[2962]=0;pre[2963]=7;pre[2964]=4;pre[2965]=3;pre[2966]=0;pre[2967]=0;pre[2968]=16;pre[2969]=88;pre[2970]=22;pre[2971]=410;
+pre[2976]=3.8;pre[2977]=10;pre[2978]=1900;pre[2979]=56;pre[2980]=46;pre[2981]=12;pre[2982]=2.4;pre[2983]=72;pre[2984]=52;pre[2985]=82;pre[2986]=62;pre[2987]=0;pre[2988]=0;pre[2989]=28;pre[2990]=8;pre[2991]=80;pre[2992]=5.6;pre[2993]=16;pre[2994]=0;pre[2995]=7;pre[2996]=4;pre[2997]=3;pre[2998]=0;pre[2999]=0;pre[3000]=0;pre[3001]=68;pre[3002]=0;pre[3003]=390;
+pre[3008]=3.8;pre[3009]=14;pre[3010]=1900;pre[3011]=72;pre[3012]=20;pre[3013]=16;pre[3014]=2.4;pre[3015]=72;pre[3016]=46;pre[3017]=74;pre[3018]=78;pre[3019]=0;pre[3020]=0;pre[3021]=30;pre[3022]=12;pre[3023]=76;pre[3024]=4.6;pre[3025]=10;pre[3026]=1;pre[3027]=15;pre[3028]=4;pre[3029]=3;pre[3030]=46;pre[3031]=0;pre[3032]=0;pre[3033]=12;pre[3034]=0;pre[3035]=340;
+pre[3040]=4.8;pre[3041]=28;pre[3042]=2600;pre[3043]=68;pre[3044]=24;pre[3045]=22;pre[3046]=3.2;pre[3047]=82;pre[3048]=58;pre[3049]=86;pre[3050]=76;pre[3051]=0;pre[3052]=0;pre[3053]=44;pre[3054]=14;pre[3055]=82;pre[3056]=6.0;pre[3057]=14;pre[3058]=1;pre[3059]=15;pre[3060]=4;pre[3061]=3;pre[3062]=54;pre[3063]=0;pre[3064]=0;pre[3065]=16;pre[3066]=0;pre[3067]=340;
+pre[3072]=3.2;pre[3073]=12;pre[3074]=1500;pre[3075]=60;pre[3076]=36;pre[3077]=8;pre[3078]=1.8;pre[3079]=58;pre[3080]=32;pre[3081]=56;pre[3082]=68;pre[3083]=0;pre[3084]=0;pre[3085]=18;pre[3086]=10;pre[3087]=84;pre[3088]=3.2;pre[3089]=6;pre[3090]=1;pre[3091]=15;pre[3092]=4;pre[3093]=3;pre[3094]=42;pre[3095]=0;pre[3096]=0;pre[3097]=6;pre[3098]=0;pre[3099]=340;
+pre[3104]=4.4;pre[3105]=20;pre[3106]=2200;pre[3107]=76;pre[3108]=18;pre[3109]=28;pre[3110]=3.0;pre[3111]=80;pre[3112]=54;pre[3113]=82;pre[3114]=82;pre[3115]=0;pre[3116]=0;pre[3117]=48;pre[3118]=16;pre[3119]=74;pre[3120]=5.4;pre[3121]=18;pre[3122]=1;pre[3123]=15;pre[3124]=4;pre[3125]=3;pre[3126]=50;pre[3127]=0;pre[3128]=14;pre[3129]=14;pre[3130]=16;pre[3131]=340;
+pre[3136]=3.0;pre[3137]=6;pre[3138]=1400;pre[3139]=70;pre[3140]=26;pre[3141]=14;pre[3142]=2.0;pre[3143]=64;pre[3144]=38;pre[3145]=64;pre[3146]=74;pre[3147]=0;pre[3148]=0;pre[3149]=24;pre[3150]=12;pre[3151]=78;pre[3152]=3.8;pre[3153]=12;pre[3154]=1;pre[3155]=15;pre[3156]=4;pre[3157]=3;pre[3158]=38;pre[3159]=0;pre[3160]=0;pre[3161]=8;pre[3162]=0;pre[3163]=310;
+pre[3168]=4.6;pre[3169]=12;pre[3170]=2400;pre[3171]=80;pre[3172]=14;pre[3173]=34;pre[3174]=3.8;pre[3175]=88;pre[3176]=60;pre[3177]=88;pre[3178]=84;pre[3179]=0;pre[3180]=0;pre[3181]=54;pre[3182]=18;pre[3183]=72;pre[3184]=6.2;pre[3185]=22;pre[3186]=2;pre[3187]=4;pre[3188]=6;pre[3189]=13;pre[3190]=42;pre[3191]=36;pre[3192]=16;pre[3193]=32;pre[3194]=22;pre[3195]=340;
+pre[3200]=4.8;pre[3201]=18;pre[3202]=2500;pre[3203]=70;pre[3204]=26;pre[3205]=24;pre[3206]=3.4;pre[3207]=84;pre[3208]=56;pre[3209]=84;pre[3210]=76;pre[3211]=0;pre[3212]=0;pre[3213]=48;pre[3214]=16;pre[3215]=78;pre[3216]=5.8;pre[3217]=16;pre[3218]=2;pre[3219]=7;pre[3220]=15;pre[3221]=4;pre[3222]=46;pre[3223]=40;pre[3224]=14;pre[3225]=22;pre[3226]=18;pre[3227]=360;
+pre[3232]=4.0;pre[3233]=4;pre[3234]=2100;pre[3235]=86;pre[3236]=10;pre[3237]=46;pre[3238]=4.0;pre[3239]=90;pre[3240]=58;pre[3241]=86;pre[3242]=88;pre[3243]=0;pre[3244]=0;pre[3245]=60;pre[3246]=22;pre[3247]=64;pre[3248]=6.0;pre[3249]=28;pre[3250]=2;pre[3251]=3;pre[3252]=9;pre[3253]=6;pre[3254]=40;pre[3255]=38;pre[3256]=12;pre[3257]=38;pre[3258]=26;pre[3259]=290;
+pre[3264]=5.2;pre[3265]=24;pre[3266]=2800;pre[3267]=72;pre[3268]=22;pre[3269]=28;pre[3270]=4.4;pre[3271]=88;pre[3272]=64;pre[3273]=90;pre[3274]=78;pre[3275]=0;pre[3276]=0;pre[3277]=56;pre[3278]=28;pre[3279]=74;pre[3280]=6.8;pre[3281]=20;pre[3282]=2;pre[3283]=11;pre[3284]=10;pre[3285]=13;pre[3286]=48;pre[3287]=44;pre[3288]=24;pre[3289]=28;pre[3290]=30;pre[3291]=400;
+pre[3296]=5.6;pre[3297]=20;pre[3298]=3000;pre[3299]=78;pre[3300]=16;pre[3301]=38;pre[3302]=4.2;pre[3303]=92;pre[3304]=68;pre[3305]=92;pre[3306]=84;pre[3307]=0;pre[3308]=0;pre[3309]=64;pre[3310]=20;pre[3311]=80;pre[3312]=7.4;pre[3313]=24;pre[3314]=2;pre[3315]=7;pre[3316]=15;pre[3317]=13;pre[3318]=44;pre[3319]=42;pre[3320]=18;pre[3321]=36;pre[3322]=28;pre[3323]=340;
+
+def[0]=3.2;  loMem[0]=0.15; hiMem[0]=10;   stepMem[0]=0.05;
+def[1]=1;    loMem[1]=0;    hiMem[1]=1500; stepMem[1]=1;
+def[2]=1400; loMem[2]=30;   hiMem[2]=5000; stepMem[2]=10;
+def[3]=78;   loMem[3]=0;    hiMem[3]=100;  stepMem[3]=1;
+def[4]=10;   loMem[4]=0;    hiMem[4]=100;  stepMem[4]=1;
+def[5]=26;   loMem[5]=0;    hiMem[5]=100;  stepMem[5]=1;
+def[6]=1.6;  loMem[6]=0;    hiMem[6]=25;   stepMem[6]=0.1;
+def[7]=56;   loMem[7]=0;    hiMem[7]=100;  stepMem[7]=1;
+def[8]=44;   loMem[8]=0;    hiMem[8]=85;   stepMem[8]=1;
+def[9]=72;   loMem[9]=0;    hiMem[9]=100;  stepMem[9]=1;
+def[10]=85;  loMem[10]=0;   hiMem[10]=100; stepMem[10]=1;
+def[11]=0.0; loMem[11]=-24; hiMem[11]=12;  stepMem[11]=0.1;
+def[12]=0;   loMem[12]=0;   hiMem[12]=15;  stepMem[12]=1;
+def[13]=36;  loMem[13]=0;   hiMem[13]=100; stepMem[13]=1;
+def[14]=14;  loMem[14]=0;   hiMem[14]=100; stepMem[14]=1;
+def[15]=64;  loMem[15]=0;   hiMem[15]=100; stepMem[15]=1;
+def[16]=4.2; loMem[16]=0.5; hiMem[16]=10;  stepMem[16]=0.1;
+def[17]=14;  loMem[17]=0;   hiMem[17]=70;  stepMem[17]=1;
+def[18]=0;   loMem[18]=0;   hiMem[18]=2;   stepMem[18]=1;
+def[19]=7;   loMem[19]=0;   hiMem[19]=15;  stepMem[19]=1;
+def[20]=4;   loMem[20]=0;   hiMem[20]=15;  stepMem[20]=1;
+def[21]=3;   loMem[21]=0;   hiMem[21]=15;  stepMem[21]=1;
+def[22]=0;   loMem[22]=0;   hiMem[22]=100; stepMem[22]=1;
+def[23]=0;   loMem[23]=0;   hiMem[23]=100; stepMem[23]=1;
+def[24]=0;   loMem[24]=0;   hiMem[24]=100; stepMem[24]=1;
+def[25]=16;  loMem[25]=0;   hiMem[25]=100; stepMem[25]=1;
+def[26]=0;   loMem[26]=0;   hiMem[26]=100; stepMem[26]=1;
+def[27]=340; loMem[27]=80;  hiMem[27]=900; stepMem[27]=1;
+
+ui_rand[0]=4; ui_rand[1]=5; ui_rand[2]=6; ui_rand[3]=7;
+ui_rand[4]=9; ui_rand[5]=14; ui_rand[6]=15; ui_rand[7]=18;
+
+function snapshot() local(i) (
+  i = 0; loop(28, ab[i] = slider(i + 1); i += 1;);
+  abPreset = preset; undoValid = 1;
+);
+function swapab() local(i, t) (
+  undoValid ? (
+    i = 0; loop(28, t = slider(i + 1); slider(i + 1) = ab[i]; ab[i] = t; i += 1;);
+    t = preset; preset = abPreset; abPreset = t;
+    sliderchange(-1);
+  );
+);
+// Output (slider12, index 11) stays sticky when changing presets (k >= 0); INIT (k < 0) resets all
+function loadpreset(k) local(i, keep_out) (
+  snapshot();
+  keep_out = slider12;
+  i = 0;
+  loop(28,
+    slider(i + 1) = k < 0 ? def[i] : pre[k * 32 + i];
+    i += 1;
+  );
+  k >= 0 ? slider12 = keep_out;
+  preset = k;
+  sliderchange(-1);
+);
+
+strcpy(#pmenu, ">Acoustic Music Box|Snow Kingdom (Original)|Close Brass Mechanism|Porcelain Box|Silver Tines & Halo|Starlight Arp Echo|Music Box & Aurora Choir|Music Box & Glacial Harp|<Kingdom of Hope (Quad)|");
+strcat(#pmenu, ">Crystal Bells & Celesta|Silver Bell Tower|Ice Celesta Solitude|Glass Lantern Chimes|Starlight Celeste|Clockwork Sunbeam|Frozen Carillon|Porcelain Tines|<Diamond Rain|");
+strcat(#pmenu, ">Glacial Harps & Plucks|Glacial Harp Solo|Polar Harp Ensemble|Icicle Pluck Echo|Frozen Piano Ballad|Harp & Bells Duet|Snowfall Plucks|Winter Stream|<Starlit Strings & Box|");
+strcat(#pmenu, ">Ice Cathedral & Spaces|Ice Cathedral|Silent Sanctuary|Glass Dome Atrium|Frozen Chapel|Crystal Organ & Bells|Midnight Choir Hall|Solitude in Light|<Cathedral Dawn|");
+strcat(#pmenu, ">Aurora Choir & Pads|Aurora Choir|Boreal Sunrise|Sanctuary Strings|Ice Breath & Glass|Singing Wineglasses|Weightless Snowfall|Northern Lights XY|<Hope in the Blizzard|");
+strcat(#pmenu, ">Rhythmic Frost & Echoes|Snowglobe Polyrhythm|Ice Clockwork Pulse|Falling Snowflakes|Glacier Steps|Starlight Cascade|Frozen Carousel|Echoing Bells|<Crystal Arp Matrix|");
+strcat(#pmenu, ">Intimate & Delicate|Pocket Music Box|Whispered Celesta|First Frost Piano|Quiet Lantern|Glass Flute Whisper|Tiny Snowdrop|Stillness Before Dawn|<Close Harp & Box|");
+strcat(#pmenu, ">Hybrid XY Worlds|Kingdom Awakening|Crystalline Horizon|Frost & Starlight|Bells Over Glacier|Music Box Dreamscape|Winter Wonderland|Radiant Ice Palace|<Last Light of Hope|");
+strcat(#pmenu, ">WAV: Vespertine Micro-Box|Vespertine Dry Box|ASMR Pin & Comb|Bedroom Lullaby|Close Felt Micro|<Hidden Place Spark|");
+strcat(#pmenu, ">WAV: Dark Felt Music Box|Dark Felt Box|Midnight Wool Celesta|Velvet Dusk Tines|Shadowed Wooden Box|<Sub-Octave Felt|");
+strcat(#pmenu, ">WAV: Glacial Ghost Choir|Ghost Choir Box|Vespertine Choir Veil|Frost Voices & Tines|Cathedral Ghost Bloom|<Intimate Choir Whisper|");
+strcat(#pmenu, ">WAV: Frozen Granular Mist|Granular Snow Mist|Crystalline Shards Cloud|Drifting Ice Fog|Micro-Grain Sparkles|<Frozen Cloud Wash|");
+strcat(#pmenu, ">WAV: Broken Clockwork Echo|Broken Clockwork|Polyrhythmic Box|Winding Key Delay|Syncopated Frost Ticks|<Dotted Glass Cascade|");
+strcat(#pmenu, ">WAV: Sub-Zero Resonance|Lydian Ice Cave|Resonant Crystal Harp|Frozen Harmonic Bell|Sub-Zero Shimmer Res|<Dark Cavern Resonator|");
+strcat(#pmenu, ">WAV: Chamber Strings & Box|Chamber Box & Strings|Nordic Film Score|Intimate Cello & Tines|Snowfall Strings Duet|<Velvet Chamber Waltz|");
+strcat(#pmenu, ">WAV: Ice Palace Kaleidoscope|Ice Palace XY|Vespertine Sanctuary XY|Crystal Prism Quad|Frozen Forest XY|<Aurora Box Finale XY");
+
+// Header slider defaults match Preset 0; do not call loadpreset(0) in @init so saved projects keep their sliders.
+
+@serialize
+file_var(0, preset); file_var(0, undoValid); file_var(0, abPreset);
+file_mem(0, ab, 28);
+file_avail(0) != 0 ? (
+  file_avail(0) < 0 ? (
+    lang_magic = 785603;
+    file_var(0, lang_magic);
+    file_var(0, ui_lang);
+    file_var(0, ui_scene);
+  ) : (
+    lang_magic = 0;
+    file_var(0, lang_magic);
+    (lang_magic == 785602 || lang_magic == 785603) ? (
+      file_var(0, ui_lang);
+      ui_lang = (ui_lang == 1) ? 1 : 0;
+    );
+    lang_magic == 785603 ? (
+      file_var(0, ui_scene);
+      ui_scene = floor(cl(ui_scene, 0, 3) + 0.5);
+    );
+  );
+);
+
+@block
+sr = max(8000, srate);
+srOld != sr || panic ? (
+  clearvoices(); resetroom(); mx_reset_fx();
+  lim = 1; srOld = sr; panic = 0;
+);
+mx_req = floor(cl(slider19, 0, 2) + 0.5);
+mx_req != mx_mode ? (
+  clearvoices();
+  mx_mode = mx_req;
+  mx_layers = mx_mode == 0 ? 1 : mx_mode == 1 ? 2 : 4;
+  V = 16 * mx_layers;
+  mx_x = slider23 * 0.01; mx_y = slider24 * 0.01;
+);
+mx_target_x = cl(slider23 * 0.01, 0, 1);
+mx_target_y = cl(slider24 * 0.01, 0, 1);
+mx_smooth = smooth(22);
+mx_drift = cl(slider25 * 0.01, 0, 1);
+mx_res_amt = cl(slider26 * 0.01, 0, 1);
+mx_cloud = cl(slider27 * 0.01, 0, 1);
+mx_fx_on = (mx_drift + mx_res_amt + mx_cloud) > 0;
+mx_fx_on && !mx_fx_prev ? mx_reset_fx();
+mx_fx_prev = mx_fx_on;
+
+oldPlay != 0 && play_state == 0 ? clearvoices();
+oldPlay = play_state;
+
+qn = 0; qi = 0; sampleIdx = 0; qoverflow = 0;
+while (ui_qr != ui_qw && qn < qmax) (
+  un = ui_qn[ui_qr]; uv = ui_qv[ui_qr]; ui_qr = (ui_qr + 1) & 31;
+  qmem[qn * 4] = 0;
+  qmem[qn * 4 + 1] = uv > 0 ? 144 : 128;
+  qmem[qn * 4 + 2] = un;
+  qmem[qn * 4 + 3] = uv > 0 ? floor(uv * 127) : 0;
+  qn += 1;
+);
+
+// Audition Dmaj9 crystal arpeggio with automatic note-off
+aud_step >= 0 ? (
+  aud_cnt -= samplesblock;
+  aud_cnt <= 0 ? (
+    an = aud_step == 0 ? 74 : aud_step == 1 ? 78 : aud_step == 2 ? 81 : aud_step == 3 ? 85 : 88;
+    qn < qmax ? (
+      qmem[qn * 4] = 0; qmem[qn * 4 + 1] = 144; qmem[qn * 4 + 2] = an; qmem[qn * 4 + 3] = 104;
+      qn += 1;
+    );
+    aud_step += 1;
+    aud_cnt = floor(sr * 0.13);
+    aud_step > 4 ? (aud_step = -1; aud_hold = 1; aud_rel_cnt = floor(sr * 0.85););
+  );
+);
+aud_hold ? (
+  aud_rel_cnt -= samplesblock;
+  aud_rel_cnt <= 0 ? (
+    aud_hold = 0;
+    ai = 0;
+    loop(5,
+      an = ai == 0 ? 74 : ai == 1 ? 78 : ai == 2 ? 81 : ai == 3 ? 85 : 88;
+      qn < qmax ? (
+        qmem[qn * 4] = 0; qmem[qn * 4 + 1] = 128; qmem[qn * 4 + 2] = an; qmem[qn * 4 + 3] = 0;
+        qn += 1;
+      );
+      ai += 1;
+    );
+  );
+);
+
+while (midirecv(ofs, m1, m2, m3)) (
+  qn < qmax ? (
+    qmem[qn * 4] = ofs; qmem[qn * 4 + 1] = m1; qmem[qn * 4 + 2] = m2; qmem[qn * 4 + 3] = m3;
+    qn += 1;
+  ) : qoverflow = 1;
+  midisend(ofs, m1, m2, m3);
+);
+qoverflow ? (qn = 0; clearvoices(););
+
+roomscale = 0.65 + slider10 * 0.014;
+nl1 = min(rvstride - 1, floor(sr * 0.0297 * roomscale));
+nl2 = min(rvstride - 1, floor(sr * 0.0371 * roomscale));
+nl3 = min(rvstride - 1, floor(sr * 0.0419 * roomscale));
+nl4 = min(rvstride - 1, floor(sr * 0.0541 * roomscale));
+(nl1 != len1 || nl2 != len2 || nl3 != len3 || nl4 != len4) ? (
+  resetroom(); len1 = nl1; len2 = nl2; len3 = nl3; len4 = nl4;
+);
+rg1 = 10^(-3 * len1 / (sr * max(0.5, slider17)));
+rg2 = 10^(-3 * len2 / (sr * max(0.5, slider17)));
+rg3 = 10^(-3 * len3 / (sr * max(0.5, slider17)));
+rg4 = 10^(-3 * len4 / (sr * max(0.5, slider17)));
+al1 = min(4095, max(1, floor(sr * 0.0067)));
+al2 = min(4095, max(1, floor(sr * 0.0103)));
+al3 = min(4095, max(1, floor(sr * 0.0079)));
+al4 = min(4095, max(1, floor(sr * 0.0127)));
+
+echo_len_l = min(65534, max(64, floor(slider28 * 0.001 * sr)));
+echo_len_r = min(65534, max(64, floor(slider28 * 0.000747 * sr)));
+toneA = 1 - exp(-TWO_PI * min(sr * 0.44, 700 + slider11 * 170) / sr);
+dampA = 1 - exp(-TWO_PI * min(sr * 0.42, 2400 + (100 - slider5) * 95) / sr);
+felt_c = 1 - exp(-TWO_PI * min(sr * 0.44, 15000 * (0.08^(slider5 * 0.01))) / sr);
+relLim = smooth(100); met = exp(-1 / (sr * 0.20));
+expr_smooth = smooth(15);
+
+wet = cl(slider9 * 0.01, 0, 0.85);
+halo = slider14 * 0.01;
+texture = slider15 * 0.01;
+body = slider16 * 0.01;
+echomix = slider18 * 0.01;
+outgain = gain(slider12);
+atk = smooth(max(1, slider2 * 0.42));
+rel = smooth(max(15, slider3 * 0.25));
+ringrel = min(rel, smooth(max(45, slider1 * 210)));
+sr_inv = 1 / sr; sr_47 = sr * 0.47; inv_sr_06 = 1 / max(1, sr * 0.06);
+dur_b = max(0.15, slider1); inv_dur_b = 1 / dur_b; dur_31 = dur_b * 3.1;
+bright_b = slider4 * 0.01; frost_b = slider5 * 0.01; spark_b = slider6 * 0.01;
+det_ct_b = slider7; det_scale = det_ct_b * 0.01; spread_b = slider8 * 0.01;
+p2_mul = 2.001 + frost_b * 0.008; p3_mul = 3.004 + texture * 0.08; p4_mul = 4.012 + texture * 0.42;
+wg_damp_b = 0.55 + 0.35 * (1 - frost_b);
+mx_rr2 = mx_rr * mx_rr; mx_drift_inc = 0.38 * sr_inv; mx_gr_inc = 1 / (0.11 * sr);
+echo_fb = 0.14 + echomix * 0.52; echo_mix_g = echomix * 0.55;
+sh_inc = 1.0 / 2400; sh_rv_g = halo * 0.32; sh_out_g = halo * 0.45;
+sh_hp_r = exp(-TWO_PI * 180 * sr_inv);
+rv_dc_r = exp(-TWO_PI * 30 * sr_inv);
+frost_w = frost_b * 0.82; side_scale = (spark_b * 0.055 + halo * 0.035) * spread_b * 0.44;
+wav_decay_on = slider1 < 8.5;
+
+@sample
+while (qi < qn && qmem[qi * 4] <= sampleIdx) (
+  event(qmem[qi * 4 + 1], qmem[qi * 4 + 2], qmem[qi * 4 + 3]);
+  qi += 1;
+);
+sampleIdx += 1;
+
+mx_x += (mx_target_x - mx_x) * mx_smooth;
+mx_y += (mx_target_y - mx_y) * mx_smooth;
+mx_ga = mx_mode == 0 ? 1 : mx_mode == 1 ? 1 - mx_x : (1 - mx_x) * (1 - mx_y);
+mx_gb = mx_mode == 0 ? 0 : mx_mode == 1 ? mx_x : mx_x * (1 - mx_y);
+mx_gc = mx_mode == 2 ? (1 - mx_x) * mx_y : 0;
+mx_gd = mx_mode == 2 ? mx_x * mx_y : 0;
+
+dryL = 0; dryR = 0; activeVoices = 0; vi = 0;
+bright = bright_b; frost = frost_b; spark = spark_b; det_ct = det_ct_b; spread = spread_b; dur = dur_b;
+
+loop(V,
+  va = vm + vi * stride;
+  va[0] ? (
+    activeVoices += 1;
+    layer_id = va[24];
+    mx_vgain = layer_id == 0 ? mx_ga : layer_id == 1 ? mx_gb : layer_id == 2 ? mx_gc : mx_gd;
+    model = va[15];
+    is_sust = (model == 6 || model == 7 || model == 8 || model == 11 || model == 13 || model == 15);
+    va[6] += ((va[4] ? 0 : 1) - va[6]) * (va[4] ? (is_sust ? rel : ringrel) : atk);
+    va[14] += sr_inv; tt = va[14];
+    decayT = tt * inv_dur_b;
+    !is_sust && tt > dur_31 ? va[4] = 1;
+
+    mx_vgain > 0.001 ? (
+      vch = va[2];
+      touch = 0.28 + 0.72 * va[5];
+      va[23] += (expr_mem[vch] - va[23]) * expr_smooth;
+      expr_v = va[23];
+
+      p_semi = bend[vch] + va[12] * det_scale + (texture > 0 ? texture * 0.018 * sin(tt * 11 + va[12] * 4) : 0);
+      vf = p_semi != 0 ? va[7] * 2^(p_semi / 12) : va[7];
+      (model == 7 || model == 11 || model == 13 || model == 15) ? (
+        m_v = mod_mem[vch];
+        m_v > 0 ? vf *= 2^(m_v * 0.12 * sin(tt * TWO_PI * 4.6) / 12);
+      );
+
+      // --- Model 0 with WAVs ---
+      model == 0 && va[25] >= 0 ? (
+        slot = va[25]; pos = va[26]; len = s_len[slot];
+        pos >= len - 2 ? (
+          va[0] = 0; vv = 0; sideVoice = 0;
+        ) : (
+          i0 = floor(pos); fr = pos - i0; ch_w = s_ch[slot];
+          b0 = s_start[slot] + i0 * ch_w;
+          w_l = b0[0] + (b0[ch_w] - b0[0]) * fr;
+          w_r = ch_w >= 2 ? (b0[1] + (b0[ch_w + 1] - b0[1]) * fr) : w_l;
+          va[26] = pos + va[27];
+
+          // Sparkle octave-up WAV harmonic layer
+          va[30] && spark > 0.02 ? (
+            p2w = va[29];
+            p2w < len - 2 ? (
+              j0 = floor(p2w); f2 = p2w - j0; b2 = s_start[slot] + j0 * ch_w;
+              s_w = (b2[0] + (b2[ch_w] - b2[0]) * f2) * spark * 0.42 * exp(-tt * 2.2);
+              w_l += s_w; w_r -= s_w * 0.45;
+              va[29] = p2w + va[27] * 2.0;
+            );
+          );
+
+          frost > 0 ? (
+            wm = (w_l + w_r) * 0.5;
+            va[28] += felt_c * (wm - va[28]);
+            w_l += (va[28] - w_l) * frost;
+            w_r += (va[28] - w_r) * frost;
+          );
+          wav_env = va[6] * touch * expr_v * (wav_decay_on ? exp(-decayT * 0.85) : 1.0) * 1.45 * mx_vgain;
+          w_l *= wav_env; w_r *= wav_env;
+          pan = cl(va[12] * spread * 0.55, -0.85, 0.85);
+          dryL += w_l * sqrt((1 - pan) * 0.5);
+          dryR += w_r * sqrt((1 + pan) * 0.5);
+          vv = 0; sideVoice = 0;
+        );
+      ) : (
+        // --- 16 Crystal Synthesis Engines (including Model 0 Synth Fallback) ---
+        vf_sr = vf * sr_inv;
+        va[8] += vf_sr; va[8] -= floor(va[8]); ph = TWO_PI * va[8];
+        b_v = bright * (0.55 + 0.45 * touch);
+
+        // Lazy oscillator phase advance only for partials used by this model/params
+        (model == 3 || model == 7 || model == 9 || model == 10 || model == 13 || model == 15) ? (
+          va[9] += vf_sr * p2_mul; va[9] -= floor(va[9]);
+          s_v9 = sin(va[9] * TWO_PI);
+        );
+        (model == 2 || model == 3 || model == 7 || model == 13 || model == 15) ? (
+          va[10] += vf_sr * p3_mul; va[10] -= floor(va[10]);
+          s_v10 = sin(va[10] * TWO_PI);
+        );
+        (model == 2 || model == 3) ? (
+          va[11] += vf_sr * p4_mul; va[11] -= floor(va[11]);
+          p4 = sin(va[11] * TWO_PI) * aa(vf * 4.75);
+        );
+        (spark > 0 || model == 9) ? (
+          va[16] += vf_sr * (2.0007 + va[12] * 0.001); va[16] -= floor(va[16]);
+          s_v16 = sin(va[16] * TWO_PI) * aa(vf * 2.01);
+        ) : s_v16 = 0;
+        body > 0 ? (va[17] += vf_sr * 0.5; va[17] -= floor(va[17]););
+
+        // Chebyshev harmonic recurrence: 1 sin + 1 cos replaces up to 8 sin() calls
+        s1 = sin(ph); c1 = cos(ph); c2 = 2 * c1;
+        s2 = c2 * s1; s3 = c2 * s2 - s1; s4 = c2 * s3 - s2; s5 = c2 * s4 - s3; s6 = c2 * s5 - s4;
+        h1 = s1; h2 = s2 * aa(vf * 2); h3 = s3 * aa(vf * 3);
+        h4 = s4 * aa(vf * 4); h5 = s5 * aa(vf * 5); h6 = s6 * aa(vf * 6);
+
+        need_cr = (model == 7 || model == 11 || (model == 8 && texture > 0) || ((model == 4 || model == 10) && tt * vf < 0.90) || (texture > 0 && tt < 0.075));
+        need_cr ? (
+          cr_n = rand(1) * 2 - 1;
+          va[19] += (cr_n - va[19]) * (1 - exp(-TWO_PI * min(sr * 0.35, 1600 + b_v * 5800) * sr_inv));
+          va[20] += (va[19] - va[20]) * (1 - exp(-TWO_PI * min(sr * 0.3, 420 + b_v * 1200) * sr_inv));
+          cr_air = va[19] - va[20];
+          cr_mech = (texture > 0 && tt < 0.075) ? texture * (0.042 * cr_air + 0.020 * cr_n) * exp(-tt * 240) : 0;
+        ) : (cr_n = 0; cr_air = 0; cr_mech = 0;);
+
+        (model == 0 || model == 1) ? (
+          // Acoustic Fallback / Snowglass Box (factored decay exponentials)
+          e05 = exp(-0.5 * decayT); e1 = e05 * e05; e2 = e1 * e1; e3 = e2 * e1; e4 = e2 * e2;
+          e45 = e4 * e05; e85 = e45 * e4; e13 = e85 * e45; e20 = e13 * e4 * e3;
+          vv = (h1 * 0.86 * exp(-2.1 * decayT) + b_v * (0.40 * h2 * e45 + 0.24 * h3 * e85 + 0.13 * h4 * e13 + 0.07 * h6 * e20));
+          vv += body * 0.15 * h1 * e3 + cr_mech;
+        ) : model == 2 ? (
+          // Ice Celesta
+          p3 = s_v10 * aa(vf * 3.12);
+          e05 = exp(-0.5 * decayT); e1 = e05 * e05; e3 = e1 * e1 * e1; e65 = e3 * e3 * e05; e9 = e3 * e3 * e3; e10 = e9 * e1; e18 = e9 * e9;
+          vv = (h1 * 0.92 * e3 + b_v * (0.34 * h2 * e65 + 0.18 * h3 * e10 + 0.08 * h5 * e18));
+          vv += (0.16 * p3 + 0.07 * p4) * b_v * e9 + cr_mech * 0.6;
+        ) : model == 3 ? (
+          // Silver Bells
+          p2 = s_v9 * aa(vf * 2.02); p3 = s_v10 * aa(vf * 3.12);
+          s7 = c2 * s6 - s5;
+          vv = (h1 * 0.72 + 0.28 * p2 + 0.34 * p3 * (0.4 + 0.6 * b_v) + 0.22 * p4 * b_v) * exp(-1.7 * decayT);
+          vv += 0.18 * s7 * aa(vf * 7) * b_v * exp(-6 * decayT) + cr_mech * 0.5;
+        ) : (model == 4 || model == 10) ? (
+          // Glacial Harp / Polar Harp Ensemble (Waveguide plucked string)
+          wg_period = sr / max(1, vf); wg_mem = wg_base + vi * 8192; wg_ptr = va[21];
+          wg_period >= 3 && wg_period < 8188 ? (
+            wg_delay = wg_period - 0.35;
+            wg_read = readbuf(wg_mem, 8192, wg_ptr - wg_delay);
+            wg_filt = wg_damp_b * wg_read + (1 - wg_damp_b) * va[22]; va[22] = wg_read;
+            wg_loss = min(0.99998, 10^(-2.4 / (max(0.2, dur) * max(1, vf))));
+            wg_exc = 0;
+            tt * vf < 0.90 ? (
+              wg_sh = sin(PI * cl(tt * vf / 0.90, 0, 1));
+              wg_exc = wg_sh * (0.24 * h1 + 0.18 * b_v * cr_n + 0.14 * texture * cr_air);
+            );
+            wg_mem[wg_ptr] = cl(wg_exc + wg_loss * wg_filt, -1, 1);
+            va[21] = (wg_ptr + 1) & 8191;
+            wg_out = wg_read;
+          ) : (wg_out = (h1 + 0.24 * h2) * exp(-3.0 * decayT) * 0.25;);
+          model == 4 ? (
+            vv = 2.6 * wg_out + 0.30 * h1 * exp(-2.6 * decayT) + b_v * 0.15 * h3 * exp(-9 * decayT) + cr_mech * 0.4;
+          ) : (
+            p2 = s_v9 * aa(vf * 2.02);
+            vv = 2.0 * wg_out + 0.45 * h1 * exp(-1.9 * decayT) + 0.22 * p2 * exp(-2.8 * decayT) + cr_mech * 0.3;
+          );
+        ) : model == 5 ? (
+          // Frost Tines
+          vv = (h1 + 0.44 * b_v * h2) * exp(-2.0 * decayT) + (tt < 1.3 ? (0.30 * h3 + 0.22 * h4 + 0.15 * h5 + 0.10 * h6) * b_v * exp(-tt * 15) : 0) + cr_mech * 1.1;
+        ) : model == 6 ? (
+          // Crystal Glass
+          vv = (h1 * 0.72 + 0.22 * h2 + 0.14 * b_v * h3 + 0.08 * b_v * h5) * (tt < 5 ? (0.55 + 0.45 * (1 - exp(-tt * 3.5))) : 1);
+          vv *= 1 + 0.03 * sin(tt * 5.2 + va[12]);
+        ) : model == 7 ? (
+          // Aurora Choir (Luminous airy winter vocal formants)
+          f_a = 1 / (1 + ((vf * 2 - 760) / 300)^2);
+          f_b = 1 / (1 + ((vf * 3 - 1350) / 420)^2);
+          f_c = 1 / (1 + ((vf * 4 - 2400) / 680)^2);
+          vv = h1 * 0.48 + h2 * (0.20 + 0.38 * f_a) + h3 * (0.14 + 0.34 * f_b) + h4 * (0.08 + 0.24 * f_c) + 0.10 * b_v * h5;
+          vv += 0.14 * (s_v9 + s_v10) * (tt < 4.5 ? (1 - exp(-tt * 4)) : 1);
+          vv += cr_air * (0.03 + 0.07 * texture) * (tt < 3 ? (1 - exp(-tt * 6)) : 1);
+        ) : model == 8 ? (
+          // Ice Cathedral (Silver crystal pipes)
+          s7 = c2 * s6 - s5; s8 = c2 * s7 - s6;
+          vv = h1 * 0.70 + 0.34 * h2 + 0.18 * b_v * h3 + 0.16 * h4 + 0.09 * b_v * h6 + 0.05 * s8 * aa(vf * 8);
+          vv += cr_air * 0.04 * texture;
+        ) : model == 9 ? (
+          // Starlight Celeste
+          p2 = s_v9 * aa(vf * 2.02);
+          vv = (h1 * 0.80 + 0.30 * p2 + 0.20 * b_v * h3 + 0.12 * b_v * h4) * exp(-2.2 * decayT);
+          vv += 0.22 * s_v16 * (tt < 1.3 ? (1 - exp(-tt * 14)) : 1) * exp(-1.4 * decayT);
+        ) : model == 11 ? (
+          // Winter Wind Flute
+          vv = (h1 * 0.88 + 0.15 * b_v * h2 + 0.06 * h3) * (1 + 0.025 * sin(tt * 24));
+          vv += cr_air * (0.04 + 0.11 * texture) * (tt < 1.3 ? (0.45 + 0.55 * (1 - exp(-tt * 14))) : 1);
+        ) : model == 12 ? (
+          // Frozen Piano
+          vv = (h1 * 0.84 + 0.38 * h2 * exp(-tt * 2.8) + 0.20 * b_v * h3 * exp(-tt * 5.8) + (tt < 1.8 ? 0.11 * b_v * h4 * exp(-tt * 11) : 0)) * exp(-2.4 * decayT) + cr_mech * 0.5;
+        ) : model == 13 ? (
+          // Boreal Pad
+          vv = (h1 * 0.58 + 0.28 * h2 + 0.18 * b_v * h3 + 0.12 * b_v * h4 + 0.08 * h5) * (tt < 8 ? (0.45 + 0.55 * (1 - exp(-tt * 2.2))) : 1);
+          vv += 0.18 * (s_v9 + s_v10);
+        ) : model == 14 ? (
+          // Clockwork Chimes
+          fm = sin(ph + b_v * 1.45 * aa(vf * 6) * exp(-tt * 4.2) * h3);
+          vv = (0.72 * fm + 0.28 * h1) * exp(-2.6 * decayT) + cr_mech * 0.8;
+        ) : (
+          // 15: Sanctuary Strings
+          vv = (h1 * 0.56 + 0.25 * h2 + 0.16 * b_v * h3 + 0.10 * h4 + 0.07 * h5) * (tt < 6.5 ? (0.35 + 0.65 * (1 - exp(-tt * 2.8))) : 1);
+          vv += 0.16 * (s_v9 + s_v10) * (1 - 0.03 * sin(tt * 5.8 + va[12]));
+        );
+
+        // Shared Sparkle octave bloom + Soundboard Body + Frost damping
+        shine = spark > 0 ? spark * 0.30 * s_v16 * (tt < 1.3 ? (1 - exp(-tt * 14)) : 1) * (is_sust ? 1.0 : exp(-1.1 * decayT)) : 0;
+        board = body > 0 ? body * 0.12 * sin(va[17] * TWO_PI) * (is_sust ? 0.6 : exp(-3.0 * decayT)) : 0;
+        v_env = va[6] * touch * expr_v * mx_vgain;
+        vv = (vv + shine + board) * v_env * 0.44 * aa(vf);
+        frost > 0 ? (
+          va[28] += felt_c * (vv - va[28]);
+          vv += (va[28] - vv) * frost_w;
+        );
+
+        sideVoice = side_scale * (h2 - 0.35 * h3) * v_env;
+        pan = cl(va[12] * spread, -0.95, 0.95);
+        dryL += vv * sqrt((1 - pan) * 0.5) + sideVoice;
+        dryR += vv * sqrt((1 + pan) * 0.5) - sideVoice;
+      );
+    );
+
+    va[4] && va[6] < 0.0001 ? va[0] = 0;
+  );
+  vi += 1;
+);
+
+meterIn = max(max(abs(dryL), abs(dryR)), meterIn * met);
+
+// --- Crystal FX Stage (Luminous D-Lydian Resonators + Frost Drift + Frost Cloud) ---
+mx_fx_on ? (
+  mx_mid = (dryL + dryR) * 0.5;
+  mx_res_amt > 0 ? (
+    mx_rsum = 0; mx_j = 0; mx_m9 = mx_mid * 0.0009;
+    loop(12,
+      mx_j2 = mx_j * 2;
+      mx_z = cl(mx_m9 + mx_coef[mx_j] * mx_res[mx_j2] - mx_rr2 * mx_res[mx_j2 + 1], -0.35, 0.35);
+      mx_res[mx_j2 + 1] = mx_res[mx_j2];
+      mx_res[mx_j2] = mx_z;
+      mx_rsum += mx_z;
+      mx_j += 1;
+    );
+    mx_rg = mx_rsum * mx_res_amt * 0.14;
+    dryL += mx_rg; dryR += mx_rg;
+  );
+  mx_buf_l[mx_wr] = cl(dryL, -4, 4);
+  mx_buf_r[mx_wr] = cl(dryR, -4, 4);
+  mx_valid = min(65536, mx_valid + 1);
+
+  mx_drift > 0 ? (
+    mx_drift_ph += mx_drift_inc; mx_drift_ph >= 1 ? mx_drift_ph -= 1;
+    mx_dp = TWO_PI * mx_drift_ph;
+    d_l = min(65530, max(2, sr * (0.004 + 0.0018 * mx_drift * sin(mx_dp))));
+    d_r = min(65530, max(2, sr * (0.004 + 0.0018 * mx_drift * cos(mx_dp))));
+    mx_valid > d_l + 2 ? (
+      tl = readbuf(mx_buf_l, 65536, mx_wr - d_l);
+      tr = readbuf(mx_buf_r, 65536, mx_wr - d_r);
+      dmix = 0.45 * mx_drift;
+      dryL += (tl - dryL) * dmix;
+      dryR += (tr - dryR) * dmix;
+    );
+  );
+
+  mx_cloud > 0 ? (
+    mx_grphase += mx_gr_inc; mx_grphase >= 1 ? mx_grphase -= 1;
+    mx_gl = 0; mx_gr = 0; mx_j = 0;
+    loop(4,
+      mx_gp = mx_grphase + mx_j * 0.25; mx_gp >= 1 ? mx_gp -= 1;
+      mx_win = 0.5 - 0.5 * cos(TWO_PI * mx_gp);
+      // Alternating 1x snow mist and 2x crystal octave-up grains
+      g_rate = (mx_j & 1) ? 0.095 : 0.045;
+      mx_gdelay = min(65530, sr * (0.08 + mx_j * 0.024 + mx_gp * g_rate));
+      mx_valid > mx_gdelay + 2 ? (
+        mx_gl += mx_win * readbuf(mx_buf_l, 65536, mx_wr - mx_gdelay);
+        mx_gr += mx_win * readbuf(mx_buf_r, 65536, mx_wr - mx_gdelay);
+      );
+      mx_j += 1;
+    );
+    cg = mx_cloud * 0.28;
+    dryL += mx_gl * cg;
+    dryR += mx_gr * cg;
+  );
+  mx_wr = (mx_wr + 1) & 65535;
+);
+
+// --- Master Tone, Stereo Echo & Hopeful Ice Cathedral FDN + Shimmer Halo ---
+lpOutL += (dryL - lpOutL) * toneA;
+lpOutR += (dryR - lpOutR) * toneA;
+
+eiL = (ew - echo_len_l) & 65535;
+eiR = (ew - echo_len_r) & 65535;
+echo_l = ebL[eiL]; echo_r = ebR[eiR];
+ebL[ew] = cl(lpOutL + (echo_l * 0.72 + echo_r * 0.28) * echo_fb, -2, 2);
+ebR[ew] = cl(lpOutR + (echo_r * 0.72 + echo_l * 0.28) * echo_fb, -2, 2);
+ew = (ew + 1) & 65535;
+
+preL = lpOutL + echo_mix_g * echo_r;
+preR = lpOutR + echo_mix_g * echo_l;
+
+// Shimmer octave pitch-up grain buffer reading from reverb tail (skipped when Halo = 0)
+sh_ph += sh_inc; sh_ph >= 1.0 ? sh_ph -= 1.0;
+halo > 0.00001 ? (
+  sh_ph2 = sh_ph + 0.5; sh_ph2 >= 1.0 ? sh_ph2 -= 1.0;
+  w1 = 0.5 - 0.5 * cos(TWO_PI * sh_ph); w2 = 1.0 - w1;
+  p1 = sh_w - (1.0 - sh_ph) * 2400; i1 = floor(p1); f1 = p1 - i1; i1 &= 8191; i1n = (i1 + 1) & 8191;
+  p2 = sh_w - (1.0 - sh_ph2) * 2400; i2 = floor(p2); f2 = p2 - i2; i2 &= 8191; i2n = (i2 + 1) & 8191;
+  sh_out_l = (sh_bl[i1] + (sh_bl[i1n] - sh_bl[i1]) * f1) * w1 + (sh_bl[i2] + (sh_bl[i2n] - sh_bl[i2]) * f2) * w2;
+  sh_out_r = (sh_br[i1] + (sh_br[i1n] - sh_br[i1]) * f1) * w1 + (sh_br[i2] + (sh_br[i2n] - sh_br[i2]) * f2) * w2;
+  sh_hpy_l = safe_val(sh_hp_r * (sh_hpy_l + sh_out_l - sh_hpx_l)); sh_hpx_l = sh_out_l; sh_out_l = sh_hpy_l;
+  sh_hpy_r = safe_val(sh_hp_r * (sh_hpy_r + sh_out_r - sh_hpx_r)); sh_hpx_r = sh_out_r; sh_out_r = sh_hpy_r;
+  sh_lp_l = safe_val(sh_lp_l + 0.30 * (sh_out_l - sh_lp_l));
+  sh_lp_r = safe_val(sh_lp_r + 0.30 * (sh_out_r - sh_lp_r));
+  rvIn = (preL + preR) * 0.5 + (sh_lp_l + sh_lp_r) * 0.5 * sh_rv_g;
+) : (
+  sh_lp_l = 0; sh_lp_r = 0; sh_hpx_l = 0; sh_hpy_l = 0; sh_hpx_r = 0; sh_hpy_r = 0;
+  rvIn = (preL + preR) * 0.5;
+);
+rv_dcy = safe_val(rv_dc_r * (rv_dcy + rvIn - rv_dcx)); rv_dcx = rvIn; rvIn = rv_dcy;
+a1 = ap1[apw1]; apout1 = a1 - 0.52 * rvIn; ap1[apw1] = safe_val(rvIn + 0.52 * apout1); apw1 += 1; apw1 >= al1 ? apw1 = 0;
+a2 = ap2[apw2]; apout2 = a2 - 0.50 * apout1; ap2[apw2] = safe_val(apout1 + 0.50 * apout2); apw2 += 1; apw2 >= al2 ? apw2 = 0;
+a3 = ap3[apw3]; apout3 = a3 - 0.48 * apout2; ap3[apw3] = safe_val(apout2 + 0.48 * apout3); apw3 += 1; apw3 >= al3 ? apw3 = 0;
+
+r1 = rv1[rp1]; r2 = rv2[rp2]; r3 = rv3[rp3]; r4 = rv4[rp4];
+rvd1 += (r1 - rvd1) * dampA; rvd2 += (r2 - rvd2) * dampA;
+rvd3 += (r3 - rvd3) * dampA; rvd4 += (r4 - rvd4) * dampA;
+f1 = rvd1 * rg1; f2 = rvd2 * rg2; f3 = rvd3 * rg3; f4 = rvd4 * rg4;
+rv1[rp1] = cl(apout3 * 0.34 + (f1 + f2 + f3 + f4) * 0.5, -1, 1);
+rv2[rp2] = cl(apout3 * 0.34 + (f1 - f2 + f3 - f4) * 0.5, -1, 1);
+rv3[rp3] = cl(apout3 * 0.34 + (f1 + f2 - f3 - f4) * 0.5, -1, 1);
+rv4[rp4] = cl(apout3 * 0.34 + (f1 - f2 - f3 + f4) * 0.5, -1, 1);
+rp1 += 1; rp1 >= len1 ? rp1 = 0; rp2 += 1; rp2 >= len2 ? rp2 = 0;
+rp3 += 1; rp3 >= len3 ? rp3 = 0; rp4 += 1; rp4 >= len4 ? rp4 = 0;
+
+wet_l = (r1 + r2 - r3 + r4) * 0.52;
+wet_r = (r1 - r2 + r3 + r4) * 0.52;
+sh_bl[sh_w] = safe_val(wet_l);
+sh_br[sh_w] = safe_val(wet_r);
+sh_w = (sh_w + 1) & 8191;
+
+ol = (preL + wet * (wet_l + sh_lp_l * sh_out_g)) * outgain;
+orr = (preR + wet * (wet_r + sh_lp_r * sh_out_g)) * outgain;
+!(abs(ol) <= 32) ? ol = 0;
+!(abs(orr) <= 32) ? orr = 0;
+peak = max(abs(ol), abs(orr));
+need = min(1, 0.92 / max(0.000000001, peak));
+lim = need < lim ? need : min(need, lim + (1 - lim) * relLim);
+spl0 = cl(ol * lim, -0.92, 0.92);
+spl1 = cl(orr * lim, -0.92, 0.92);
+meterOut = max(max(abs(spl0), abs(spl1)), meterOut * met);
+
+@gfx 1000 700
+function tr(es, en) ( ui_lang == 0 ? es : en; );
+
+function pname(k) (
+  k==1?tr("Decaimiento","Decay"):
+  k==2?tr("Ataque","Attack"):
+  k==3?tr("Liberacion","Release"):
+  k==4?tr("Brillo","Brightness"):
+  k==5?tr("Escarcha / Fieltro","Frost / Felt"):
+  k==6?tr("Destello","Sparkle"):
+  k==7?tr("Desafinacion","Detune"):
+  k==8?tr("Apertura","Spread"):
+  k==9?tr("Espacio","Space"):
+  k==10?tr("Tamano Sala","Hall Size"):
+  k==11?tr("Tono","Tone"):
+  k==12?tr("Salida","Output"):
+  k==13?tr("Modelo","Model"):
+  k==14?"Halo":
+  k==15?tr("Campana / Aire","Chime / Air"):
+  k==16?tr("Cuerpo","Body"):
+  k==17?tr("Cola Espacio","Space Decay"):
+  k==18?tr("Eco","Echo"):
+  k==19?tr("Capas","Layers"):
+  k==20?tr("Modelo B","Model B"):
+  k==21?tr("Modelo C","Model C"):
+  k==22?tr("Modelo D","Model D"):
+  k==23?"Morph X":
+  k==24?"Morph Y":
+  k==25?tr("Brisa Helada","Frost Drift"):
+  k==26?tr("Res. Cristal","Crystal Res"):
+  k==27?tr("Nube Helada","Frost Cloud"):
+  k==28?tr("Tiempo Eco","Echo Time"):"";
+);
+function unit(k) (
+  k==1?"s":k==2?"ms":k==3?"ms":k==7?"ct":k==12?"dB":k==17?"s":k==28?"ms":
+  (k==13||k==19||k==20||k==21||k==22)?"":"%";
+);
+function hintstr(k) (
+  k==1?tr("Decaimiento natural de campanas y cajas musicales (0.15 - 10 s).","Natural decay time for bells and music boxes (0.15 - 10 s)."):
+  k==2?tr("Ataque: 0 ms para cajita nitida; 100-500 ms para coros y pads boreales.","Attack: 0 ms for crisp music box plucks; 100-500 ms for choirs and boreal pads."):
+  k==3?tr("Liberacion: decaimiento tras soltar la nota (alto = anillo natural de caja).","Release: fade time after note off (high = natural music box ring)."):
+  k==4?tr("Brillo: claridad cristalina y armonicos superiores.","Brightness: crystalline clarity and upper harmonics."):
+  k==5?tr("Escarcha / Fieltro: suaviza el martillo/mecanismo y atenua agudos asperos.","Frost / Felt: softens hammer/mechanism transients and tames harsh highs."):
+  k==6?tr("Destello: capa luminosa una octava arriba (funciona en WAVs y sintesis).","Sparkle: luminous octave-up layer (works on both WAV samples and synthesis)."):
+  k==7?tr("Desafinacion: ligera separacion coral luminosa por voz.","Detune: subtle luminous chorusing detune per voice."):
+  k==8?tr("Apertura: amplitud estereo entre notas y capas.","Spread: stereo width across notes and layers."):
+  k==9?tr("Espacio: mezcla de la catedral de hielo y camara cristalina.","Space: wet mix of the ice cathedral and crystal chamber reverb."):
+  k==10?tr("Tamano Sala: escala del espacio helado (desde camara intima a catedral).","Hall Size: size of the frozen space (from intimate chamber to cathedral)."):
+  k==11?tr("Tono: filtro paso-bajo maestro de claridad cristalina.","Tone: master low-pass clarity filter."):
+  k==12?tr("Salida: ganancia maestra (se mantiene fija al cambiar de preset).","Output: master gain (stays fixed when switching presets)."):
+  k==13?tr("Modelo: motor principal (Acoustic Box WAV o 15 motores cristalinos).","Model: primary engine (Acoustic Box WAV or 15 crystal synth engines)."):
+  k==14?tr("Halo: shimmer luminoso de octava en la cola de reverb.","Halo: luminous octave-up shimmer in the reverb tail."):
+  k==15?tr("Campana / Aire: detalle mecanico de la pua o brisa polar sutil.","Chime / Air: mechanical tine detail or subtle polar breath."):
+  k==16?tr("Cuerpo: resonancia de caja de madera o cuerpo del instrumento.","Body: wooden soundboard resonance and instrument body."):
+  k==17?tr("Cola Espacio: duracion RT60 objetivo de la catedral de hielo.","Space Decay: target RT60 decay time of the ice cathedral reverb."):
+  k==18?tr("Eco: reflexiones estereo ritmicas cristalinas.","Echo: rhythmic stereo crystal delay reflections."):
+  k==19?tr("Capas: Simple, Dual (A/B) o XY Cuad (4 motores mezclables).","Layers: Single, Dual (A/B) or XY Quad (4 blendable engines)."):
+  k==20?tr("Modelo B: segundo motor activo en modos Dual y XY Cuad.","Model B: second layer engine active in Dual and XY Quad modes."):
+  k==21?tr("Modelo C: tercer motor (esquina inferior izquierda en XY Cuad).","Model C: third engine (lower-left corner in XY Quad mode)."):
+  k==22?tr("Modelo D: cuarto motor (esquina inferior derecha en XY Cuad).","Model D: fourth engine (lower-right corner in XY Quad mode)."):
+  k==23?tr("Morph X: mezcla horizontal entre modelos A/B y C/D.","Morph X: horizontal blend between A/B and C/D models."):
+  k==24?tr("Morph Y: mezcla vertical entre A/B y C/D.","Morph Y: vertical blend between A/B and C/D models."):
+  k==25?tr("Brisa Helada: modulacion estereo suave de retardo.","Frost Drift: gentle stereo delay modulation like an icy breeze."):
+  k==26?tr("Res. Cristal: banco resonador de 12 bandas afinado en Re lidio brillante.","Crystal Res: 12-band resonator bank tuned to bright D Lydian."):
+  k==27?tr("Nube Helada: nube granular de 4 granos con destellos de octava.","Frost Cloud: 4-grain granular cloud with octave-up sparkles."):
+  k==28?tr("Tiempo Eco: tiempo base en milisegundos del eco estereo.","Echo Time: base delay time in milliseconds for the stereo echo."):
+  k==101?tr("Idioma de la interfaz: cambia entre Espanol (ES) e Ingles (EN). Se guarda con el proyecto.","Interface language: switch between Spanish (ES) and English (EN). Saved with project."):
+  k==102?tr("Escenario visual: AUTO adapta la vista al motor activo, o elige Caja, Mandala o Catedral.","Visual scene: AUTO adapts to the active engine, or select Box, Mandala or Cathedral."):
+  k==103?tr("Interactivo: haz clic o desliza sobre las lenguetas, tubos o el mandala para tocar notas.","Interactive: click or drag across the tines, organ pipes or mandala to audition notes."):
+  tr("Arrastra verticalmente los diales (Ctrl = fino, clic derecho = reset). Salida fija entre presets.","Drag dials vertically (Ctrl = fine, right-click = reset). Output stays fixed across presets.");
+);
+function ptitle(k) (
+  k==0?"Snow Kingdom (Original)":
+  k==1?"Close Brass Mechanism":
+  k==2?"Porcelain Box":
+  k==3?"Silver Tines & Halo":
+  k==4?"Starlight Arp Echo":
+  k==5?"Music Box & Aurora Choir":
+  k==6?"Music Box & Glacial Harp":
+  k==7?"Kingdom of Hope (Quad)":
+  k==8?"Silver Bell Tower":
+  k==9?"Ice Celesta Solitude":
+  k==10?"Glass Lantern Chimes":
+  k==11?"Starlight Celeste":
+  k==12?"Clockwork Sunbeam":
+  k==13?"Frozen Carillon":
+  k==14?"Porcelain Tines":
+  k==15?"Diamond Rain":
+  k==16?"Glacial Harp Solo":
+  k==17?"Polar Harp Ensemble":
+  k==18?"Icicle Pluck Echo":
+  k==19?"Frozen Piano Ballad":
+  k==20?"Harp & Bells Duet":
+  k==21?"Snowfall Plucks":
+  k==22?"Winter Stream":
+  k==23?"Starlit Strings & Box":
+  k==24?"Ice Cathedral":
+  k==25?"Silent Sanctuary":
+  k==26?"Glass Dome Atrium":
+  k==27?"Frozen Chapel":
+  k==28?"Crystal Organ & Bells":
+  k==29?"Midnight Choir Hall":
+  k==30?"Solitude in Light":
+  k==31?"Cathedral Dawn":
+  k==32?"Aurora Choir":
+  k==33?"Boreal Sunrise":
+  k==34?"Sanctuary Strings":
+  k==35?"Ice Breath & Glass":
+  k==36?"Singing Wineglasses":
+  k==37?"Weightless Snowfall":
+  k==38?"Northern Lights XY":
+  k==39?"Hope in the Blizzard":
+  k==40?"Snowglobe Polyrhythm":
+  k==41?"Ice Clockwork Pulse":
+  k==42?"Falling Snowflakes":
+  k==43?"Glacier Steps":
+  k==44?"Starlight Cascade":
+  k==45?"Frozen Carousel":
+  k==46?"Echoing Bells":
+  k==47?"Crystal Arp Matrix":
+  k==48?"Pocket Music Box":
+  k==49?"Whispered Celesta":
+  k==50?"First Frost Piano":
+  k==51?"Quiet Lantern":
+  k==52?"Glass Flute Whisper":
+  k==53?"Tiny Snowdrop":
+  k==54?"Stillness Before Dawn":
+  k==55?"Close Harp & Box":
+  k==56?"Kingdom Awakening":
+  k==57?"Crystalline Horizon":
+  k==58?"Frost & Starlight":
+  k==59?"Bells Over Glacier":
+  k==60?"Music Box Dreamscape":
+  k==61?"Winter Wonderland":
+  k==62?"Radiant Ice Palace":
+  k==63?"Last Light of Hope":
+  k==64 ? "Vespertine Dry Box" : k==65 ? "ASMR Pin & Comb" : k==66 ? "Bedroom Lullaby" : k==67 ? "Close Felt Micro" :
+  k==68 ? "Hidden Place Spark" : k==69 ? "Dark Felt Box" : k==70 ? "Midnight Wool Celesta" : k==71 ? "Velvet Dusk Tines" :
+  k==72 ? "Shadowed Wooden Box" : k==73 ? "Sub-Octave Felt" : k==74 ? "Ghost Choir Box" : k==75 ? "Vespertine Choir Veil" :
+  k==76 ? "Frost Voices & Tines" : k==77 ? "Cathedral Ghost Bloom" : k==78 ? "Intimate Choir Whisper" : k==79 ? "Granular Snow Mist" :
+  k==80 ? "Crystalline Shards Cloud" : k==81 ? "Drifting Ice Fog" : k==82 ? "Micro-Grain Sparkles" : k==83 ? "Frozen Cloud Wash" :
+  k==84 ? "Broken Clockwork" : k==85 ? "Polyrhythmic Box" : k==86 ? "Winding Key Delay" : k==87 ? "Syncopated Frost Ticks" :
+  k==88 ? "Dotted Glass Cascade" : k==89 ? "Lydian Ice Cave" : k==90 ? "Resonant Crystal Harp" : k==91 ? "Frozen Harmonic Bell" :
+  k==92 ? "Sub-Zero Shimmer Res" : k==93 ? "Dark Cavern Resonator" : k==94 ? "Chamber Box & Strings" : k==95 ? "Nordic Film Score" :
+  k==96 ? "Intimate Cello & Tines" : k==97 ? "Snowfall Strings Duet" : k==98 ? "Velvet Chamber Waltz" : k==99 ? "Ice Palace XY" :
+  k==100 ? "Vespertine Sanctuary XY" : k==101 ? "Crystal Prism Quad" : k==102 ? "Frozen Forest XY" : k==103 ? "Aurora Box Finale XY" : tr("Personalizado", "Custom")
+);
+function modelname(v) (
+  v==0?"Acoustic Box (WAV)":v==1?"Snowglass Box":v==2?"Ice Celesta":v==3?"Silver Bells":
+  v==4?"Glacial Harp":v==5?"Frost Tines":v==6?"Crystal Glass":v==7?"Aurora Choir":
+  v==8?"Ice Cathedral":v==9?"Starlight Celeste":v==10?"Polar Harp Ensemble":v==11?"Winter Wind Flute":
+  v==12?"Frozen Piano":v==13?"Boreal Pad":v==14?"Clockwork Chimes":v==15?"Sanctuary Strings":tr("Modelo","Model");
+);
+function ui_discrete(k) ( k == 13; );
+function ui_choices(k) (
+  "Acoustic Box (WAV)|Snowglass Box|Ice Celesta|Silver Bells|Glacial Harp|Frost Tines|Crystal Glass|Aurora Choir|Ice Cathedral|Starlight Celeste|Polar Harp Ensemble|Winter Wind Flute|Frozen Piano|Boreal Pad|Clockwork Chimes|Sanctuary Strings";
+);
+function ui_value(k) (
+  k == 13 ? modelname(floor(slider13 + 0.5)) : (
+    stepMem[k - 1] < 1 ? sprintf(#ui_val, "%.1f %s", slider(k), unit(k)) : sprintf(#ui_val, "%.0f %s", slider(k), unit(k));
+    #ui_val;
+  );
+);
+function ui_pcname(pc) (
+  pc==0?"C":pc==1?"C#":pc==2?"D":pc==3?"D#":pc==4?"E":pc==5?"F":
+  pc==6?"F#":pc==7?"G":pc==8?"G#":pc==9?"A":pc==10?"A#":"B";
+);
+function ui_notename(nt) local(ni, pc, oct) (
+  ni = floor(nt + 0.5);
+  pc = ni - floor(ni / 12) * 12;
+  oct = floor(ni / 12) - 1;
+  sprintf(#vnote, "%s%d", ui_pcname(pc), oct);
+  #vnote;
+);
+function ui_auto_scene(mdl) (
+  (mdl == 0 || mdl == 1 || mdl == 2 || mdl == 5 || mdl == 9 || mdl == 14) ? 1 :
+  (mdl == 4 || mdl == 6 || mdl == 7 || mdl == 10 || mdl == 13) ? 2 : 3;
+);
+function ui_scene_label(sc) (
+  sc == 1 ? tr("CAJA", "BOX") : sc == 2 ? "MANDALA" : tr("CATEDRAL", "HALL");
+);
+
+// --- Tactile Nordic Palette (Matte Slate, Frosted Silver, Porcelain, Muted Nickel) ---
+function ui_col(r, g, b, a) ( gfx_set(r, g, b, a); );
+function ui_ice(a)   ( gfx_set(0.58, 0.76, 0.84, a); );
+function ui_porc(a)  ( gfx_set(0.89, 0.91, 0.93, a); );
+function ui_steel(a) ( gfx_set(0.54, 0.59, 0.65, a); );
+function ui_brass(a) ( gfx_set(0.75, 0.71, 0.63, a); );
+
+// --- Scaled Drawing Primitives ---
+function ui_box(x, y, w, h) ( gfx_rect(ui_ox + x * ui_s, ui_oy + y * ui_s, max(1, w * ui_s), max(1, h * ui_s)); );
+function ui_line(x, y, x2, y2) ( gfx_line(ui_ox + x * ui_s, ui_oy + y * ui_s, ui_ox + x2 * ui_s, ui_oy + y2 * ui_s, 1); );
+function ui_dot(x, y, r, f) ( gfx_circle(ui_ox + x * ui_s, ui_oy + y * ui_s, max(0.6, r * ui_s), f, 1); );
+function ui_tri(x1, y1, x2, y2, x3, y3) (
+  gfx_triangle(ui_ox + x1 * ui_s, ui_oy + y1 * ui_s, ui_ox + x2 * ui_s, ui_oy + y2 * ui_s, ui_ox + x3 * ui_s, ui_oy + y3 * ui_s);
+);
+function ui_border(x, y, w, h) (
+  ui_line(x, y, x + w, y);
+  ui_line(x + w, y, x + w, y + h);
+  ui_line(x + w, y + h, x, y + h);
+  ui_line(x, y + h, x, y);
+);
+function ui_panel(x, y, w, h, r, g, b) (
+  ui_col(r, g, b, 1); ui_box(x, y, w, h);
+  ui_col(r + 0.055, g + 0.06, b + 0.068, 0.65); ui_line(x + 1, y + 1, x + w - 1, y + 1);
+  ui_col(0.17, 0.19, 0.215, 0.95); ui_border(x, y, w, h);
+);
+function ui_well(x, y, w, h) (
+  ui_col(0.052, 0.058, 0.068, 1); ui_box(x, y, w, h);
+  ui_col(0.025, 0.030, 0.036, 0.9); ui_line(x + 1, y + 1, x + w - 1, y + 1);
+  ui_col(0.145, 0.162, 0.184, 0.85); ui_border(x, y, w, h);
+);
+function ui_txt(x, y, str, sz) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_x = ui_ox + x * ui_s; gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_txt_b(x, y, str, sz) (
+  gfx_setfont(2, "Arial", max(7, floor(sz * ui_s)), 'b');
+  gfx_x = ui_ox + x * ui_s; gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_center(x, y, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw * 0.5;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_right(x, y, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_hit(x, y, w, h) ( ui_mx >= x && ui_mx < x + w && ui_my >= y && ui_my < y + h; );
+
+// Tactile Matte Button
+function ui_btn(x, y, w, h, str, sel, sz) local(over, bsz) (
+  over = ui_hit(x, y, w, h);
+  sel ? ui_col(0.165 + over * 0.025, 0.215 + over * 0.025, 0.250 + over * 0.025, 1)
+      : ui_col(0.118 + over * 0.026, 0.130 + over * 0.026, 0.148 + over * 0.026, 1);
+  ui_box(x, y, w, h);
+  sel ? (
+    ui_ice(0.75); ui_border(x, y, w, h);
+    ui_ice(0.95); ui_box(x + 1, y + h - 2, w - 2, 2);
+  ) : (
+    ui_col(0.19 + over * 0.06, 0.21 + over * 0.06, 0.24 + over * 0.06, 0.9); ui_border(x, y, w, h);
+  );
+  sel ? ui_porc(1) : ui_col(0.76 + over * 0.12, 0.80 + over * 0.10, 0.85 + over * 0.08, 1);
+  bsz = sz > 0 ? sz : 11;
+  ui_center(x + w * 0.5, y + (h - bsz - 2) * 0.5, str, bsz);
+  ui_click && over;
+);
+
+// Clean Segmented Tab/Switch Item
+function ui_seg(x, y, w, h, str, sel, sz) local(over, bsz) (
+  over = ui_hit(x, y, w, h);
+  sel ? ui_col(0.175 + over * 0.015, 0.220 + over * 0.015, 0.255 + over * 0.015, 1)
+      : ui_col(0.088 + over * 0.022, 0.097 + over * 0.022, 0.112 + over * 0.022, 1);
+  ui_box(x, y, w, h);
+  sel ? (
+    ui_ice(0.85); ui_box(x, y + h - 2, w, 2);
+  );
+  ui_col(0.17, 0.19, 0.22, 0.9); ui_border(x, y, w, h);
+  sel ? ui_porc(1) : ui_col(0.56 + over * 0.18, 0.61 + over * 0.16, 0.67 + over * 0.14, 1);
+  bsz = sz > 0 ? sz : 11;
+  ui_center(x + w * 0.5, y + (h - bsz - 2) * 0.5, str, bsz);
+  ui_click && over;
+);
+
+// Parameter Automation Helpers
+function ui_change(k, v) local(lo, hi, st, q) (
+  lo = loMem[k - 1]; hi = hiMem[k - 1]; st = stepMem[k - 1];
+  q = cl(lo + floor((v - lo) / st + 0.5) * st, lo, hi);
+  abs(q - slider(k)) > 0.00000001 ? (
+    slider(k) = q;
+    sliderchange(2^(k - 1));
+    slider_automate(2^(k - 1));
+    k != 12 ? preset = -1;
+  );
+);
+function ui_end(k) ( slider_automate(2^(k - 1), 1); );
+function ui_once(k, v) ( snapshot(); ui_change(k, v); ui_end(k); );
+function ui_adjust(k, x, y, w, h) local(over, v, lo, hi) (
+  over = ui_hit(x, y, w, h);
+  lo = loMem[k - 1]; hi = hiMem[k - 1]; v = slider(k);
+  over ? ui_hover = k;
+  ui_click && over ? (snapshot(); ui_active = k; ui_y0 = ui_my; ui_v0 = v;);
+  ui_down && ui_active == k ? ui_change(k, ui_v0 + (ui_y0 - ui_my) * (hi - lo) / ((mouse_cap & 4) ? 850 : 170));
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+  over && mouse_wheel != 0 ? (
+    ui_once(k, v + (mouse_wheel > 0 ? 1 : -1) * stepMem[k - 1] * ((mouse_cap & 4) ? 1 : max(1, floor((hi - lo) / stepMem[k - 1] / 80))));
+    mouse_wheel = 0;
+  );
+);
+
+// Physical Matte Rotary Dial (no neon halos, clean machined cap + thin continuous arc)
+function ui_knob(k, x, y, w, h) local(v, z, theta, j, segs, a0, a1, cx, cy, r, ra, over, act) (
+  over = ui_hit(x, y, w, h);
+  act = (ui_active == k);
+  v = slider(k); z = cl((v - loMem[k - 1]) / (hiMem[k - 1] - loMem[k - 1]), 0, 1);
+  cx = x + w * 0.5; cy = y + 73; r = 28; ra = 35;
+
+  (over || act) ? (ui_col(0.125, 0.138, 0.156, 0.65); ui_box(x + 1, y + 1, w - 2, h - 2););
+
+  (over || act) ? ui_porc(0.96) : ui_col(0.67, 0.71, 0.76, 1);
+  ui_center(cx, y + 11, pname(k), 12);
+
+  ui_col(0.28, 0.31, 0.36, 0.9);
+  ui_line(cx + sin(-2.356) * (ra + 3), cy - cos(-2.356) * (ra + 3), cx + sin(-2.356) * (ra + 6), cy - cos(-2.356) * (ra + 6));
+  ui_line(cx, cy - (ra + 3), cx, cy - (ra + 6));
+  ui_line(cx + sin(2.356) * (ra + 3), cy - cos(2.356) * (ra + 3), cx + sin(2.356) * (ra + 6), cy - cos(2.356) * (ra + 6));
+
+  segs = 36;
+  ui_col(0.19, 0.21, 0.24, 1);
+  j = 0;
+  loop(segs,
+    a0 = -2.356 + j * 4.712 / segs;
+    a1 = -2.356 + (j + 1) * 4.712 / segs;
+    ui_line(cx + sin(a0) * ra, cy - cos(a0) * ra, cx + sin(a1) * ra, cy - cos(a1) * ra);
+    ui_line(cx + sin(a0) * (ra + 1), cy - cos(a0) * (ra + 1), cx + sin(a1) * (ra + 1), cy - cos(a1) * (ra + 1));
+    j += 1;
+  );
+
+  z > 0.002 ? (
+    act ? ui_ice(1.0) : ui_ice(0.86);
+    j = 0;
+    loop(max(1, floor(z * segs + 0.5)),
+      a0 = -2.356 + j * 4.712 / segs;
+      a1 = -2.356 + min(z * segs, j + 1) * 4.712 / segs;
+      ui_line(cx + sin(a0) * ra, cy - cos(a0) * ra, cx + sin(a1) * ra, cy - cos(a1) * ra);
+      ui_line(cx + sin(a0) * (ra + 1), cy - cos(a0) * (ra + 1), cx + sin(a1) * (ra + 1), cy - cos(a1) * (ra + 1));
+      j += 1;
+    );
+  );
+
+  ui_col(0.03, 0.035, 0.042, 0.55); ui_dot(cx, cy + 2.2, r + 0.5, 1);
+  ui_col(0.118, 0.130, 0.146, 1);   ui_dot(cx, cy, r, 1);
+  ui_col(0.088, 0.098, 0.112, 1);   ui_dot(cx, cy, r - 4, 1);
+  ui_col(0.22 + (over || act) * 0.08, 0.245 + (over || act) * 0.09, 0.275 + (over || act) * 0.09, 1);
+  ui_dot(cx, cy, r, 0);
+
+  theta = -2.356 + z * 4.712;
+  ui_porc(0.95);
+  ui_line(cx + sin(theta) * 9, cy - cos(theta) * 9, cx + sin(theta) * (r - 4.5), cy - cos(theta) * (r - 4.5));
+  ui_line(cx + sin(theta) * 9 + cos(theta) * 0.7, cy - cos(theta) * 9 + sin(theta) * 0.7,
+          cx + sin(theta) * (r - 4.5) + cos(theta) * 0.7, cy - cos(theta) * (r - 4.5) + sin(theta) * 0.7);
+
+  ui_porc(act ? 1 : 0.88);
+  ui_center(cx, y + 119, ui_value(k), 12);
+  ui_adjust(k, x, y, w, h);
+);
+
+// Recessed Model Selector Cell inside 2x3 matrix
+function ui_choice(k, x, y, w, h) local(over, sel, cx) (
+  over = ui_hit(x, y, w, h); over ? ui_hover = k;
+  cx = x + w * 0.5;
+  over ? (ui_col(0.125, 0.138, 0.156, 0.65); ui_box(x + 1, y + 1, w - 2, h - 2););
+  ui_col(0.67, 0.71, 0.76, 1); ui_center(cx, y + 11, pname(k), 12);
+  ui_btn(x + 12, y + 48, w - 24, 46, ui_value(k), 1, 11) ? (
+    gfx_x = ui_ox + (x + 12) * ui_s; gfx_y = ui_oy + (y + 96) * ui_s;
+    sel = gfx_showmenu(ui_choices(k));
+    sel > 0 ? ui_once(k, sel - 1);
+  );
+  ui_steel(0.85); ui_center(cx, y + 112, tr("Clic para elegir", "Click to select"), 10);
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+);
+function ui_control(k, x, y, w, h) ( ui_discrete(k) ? ui_choice(k, x, y, w, h) : ui_knob(k, x, y, w, h); );
+
+// Master Peak Meter with subtle scale & peak hold hairline
+function ui_meter(x, y, w, label, v) local(db, t, ph_db, ph_t, tick_x) (
+  v >= vis_peak_hold ? (vis_peak_hold = v; vis_peak_t = 45;) : (
+    vis_peak_t > 0 ? vis_peak_t -= 1 : vis_peak_hold *= 0.94;
+  );
+  db = 20 * log(max(0.000000001, v)) / log(10);
+  t = cl((db + 60) / 60, 0, 1);
+  ph_db = 20 * log(max(0.000000001, vis_peak_hold)) / log(10);
+  ph_t = cl((ph_db + 60) / 60, 0, 1);
+
+  ui_steel(0.95); ui_txt(x, y, label, 11);
+  db > -0.3 ? ui_col(0.88, 0.42, 0.36, 1) : ui_porc(0.88);
+  sprintf(#ui_m, "%.1f dB", db); ui_right(x + w, y, #ui_m, 11);
+
+  ui_well(x, y + 17, w, 10);
+  ui_col(0.24, 0.27, 0.31, 0.8);
+  tick_x = x + w * 0.2; ui_line(tick_x, y + 29, tick_x, y + 32);
+  tick_x = x + w * 0.4; ui_line(tick_x, y + 29, tick_x, y + 32);
+  tick_x = x + w * 0.6; ui_line(tick_x, y + 29, tick_x, y + 32);
+  tick_x = x + w * 0.8; ui_line(tick_x, y + 29, tick_x, y + 32);
+  tick_x = x + w * 0.9; ui_line(tick_x, y + 29, tick_x, y + 32);
+
+  t > 0.002 ? (
+    db > -0.3 ? ui_col(0.86, 0.38, 0.34, 0.95) : ui_ice(0.88);
+    ui_box(x + 1, y + 18, max(1, (w - 2) * t), 8);
+  );
+  ph_t > 0.01 ? (
+    ph_db > -0.3 ? ui_col(0.92, 0.44, 0.38, 0.95) : ui_porc(0.75);
+    ui_box(x + 1 + (w - 3) * ph_t, y + 18, 1.5, 8);
+  );
+);
+
+// Machined Horizontal Master Fader (Output slider12)
+function ui_fader(k, x, y, w) local(v, z, over, tx, zero_x) (
+  v = slider(k); z = cl((v - loMem[k - 1]) / (hiMem[k - 1] - loMem[k - 1]), 0, 1);
+  over = ui_hit(x - 6, y - 2, w + 12, 36); over ? ui_hover = k;
+  ui_steel(0.95); ui_txt(x, y, pname(k), 11);
+  ui_porc(0.92); ui_right(x + w, y, ui_value(k), 11);
+
+  ui_well(x, y + 19, w, 6);
+  zero_x = x + w * (24 / 36);
+  ui_col(0.32, 0.36, 0.41, 0.9); ui_line(zero_x, y + 15, zero_x, y + 29);
+
+  ui_ice(0.62); ui_box(x + 1, y + 20, max(1, (w - 2) * z), 4);
+
+  tx = x + z * w;
+  ui_col(0.03, 0.035, 0.042, 0.6); ui_box(tx - 6, y + 14, 13, 18);
+  ui_col(0.17 + over * 0.04, 0.19 + over * 0.04, 0.215 + over * 0.04, 1); ui_box(tx - 6, y + 13, 12, 17);
+  ui_col(0.30 + over * 0.08, 0.33 + over * 0.08, 0.37 + over * 0.08, 1); ui_border(tx - 6, y + 13, 12, 17);
+  ui_porc(0.95); ui_line(tx, y + 16, tx, y + 27);
+
+  ui_click && over ? (snapshot(); ui_active = k;);
+  ui_down && ui_active == k ? ui_change(k, loMem[k - 1] + cl((ui_mx - x) / w, 0, 1) * (hiMem[k - 1] - loMem[k - 1]));
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+);
+
+// Compare / Randomize Utilities
+function ui_store() local(i) ( i = 0; loop(28, ui_compare[i] = slider(i + 1); i += 1;); ui_cp = preset; ui_cv = 1; );
+function ui_swap() local(i, t) (
+  ui_cv ? (
+    snapshot();
+    i = 0; loop(28, t = slider(i + 1); slider(i + 1) = ui_compare[i]; ui_compare[i] = t; i += 1;);
+    t = preset; preset = ui_cp; ui_cp = t;
+    sliderchange(-1);
+  ) : ui_store();
+);
+function ui_random() local(i, k, lo, hi, v) (
+  snapshot();
+  i = 0;
+  loop(8,
+    k = ui_rand[i]; lo = loMem[k - 1]; hi = hiMem[k - 1];
+    v = cl(slider(k) + (rand(1) - 0.5) * 0.20 * (hi - lo), lo, hi);
+    ui_change(k, v); ui_end(k);
+    i += 1;
+  );
+  sliderchange(-1);
+);
+
+// =========================================================================
+// VISUALIZER PHYSICS & STATE UPDATE (runs smoothly every frame)
+// =========================================================================
+function vis_update() local(j, pv, nt, ti, pi, lvl, any_pin, r_raw) (
+  j = 0;
+  loop(30,
+    vis_tine[j] *= 0.91;
+    vis_tine[j] < 0.002 ? vis_tine[j] = 0;
+    vis_tine_ph[j] += 0.62 + j * 0.045;
+    vis_tine_ph[j] > TWO_PI ? vis_tine_ph[j] -= TWO_PI;
+    j += 1;
+  );
+  j = 0;
+  loop(29,
+    vis_pipe[j] *= 0.89;
+    vis_pipe[j] < 0.002 ? vis_pipe[j] = 0;
+    vis_pipe_atk[j] *= 0.82;
+    j += 1;
+  );
+  j = 0;
+  loop(12,
+    r_raw = cl(abs(mx_res[j * 2]) * 18.0, 0, 1);
+    vis_res_sm[j] += (r_raw - vis_res_sm[j]) * 0.22;
+    j += 1;
+  );
+
+  j = 0;
+  loop(16,
+    pv = vm + j * stride;
+    pv[0] ? (
+      nt = floor(pv[1] + 0.5);
+      lvl = cl(pv[6] * (0.35 + 0.65 * pv[5]), 0, 1);
+
+      ti = nt - 60;
+      while (ti < 0) ( ti += 12; );
+      while (ti >= 30) ( ti -= 12; );
+      lvl > vis_tine[ti] ? (vis_tine[ti] = lvl; vis_tine_nt[ti] = nt;);
+
+      pi = nt - 57;
+      while (pi < 0) ( pi += 12; );
+      while (pi >= 29) ( pi -= 12; );
+      lvl > vis_pipe[pi] ? (vis_pipe[pi] = lvl; vis_pipe_nt[pi] = nt;);
+
+      pv[13] != vis_vage[j] ? (
+        vis_vage[j] = pv[13];
+        vis_tine[ti] = max(vis_tine[ti], 0.58 + 0.42 * pv[5]);
+        vis_tine_nt[ti] = nt;
+        vis_pipe_atk[pi] = max(vis_pipe_atk[pi], 0.55 + 0.45 * pv[5]);
+        vis_pipe_nt[pi] = nt;
+        vis_pin_act[vis_pin_wr] = 1;
+        vis_pin_ti[vis_pin_wr] = ti;
+        vis_pin_ang[vis_pin_wr] = 1.24;
+        vis_pin_vel[vis_pin_wr] = 0.45 + 0.55 * pv[5];
+        vis_pin_wr = (vis_pin_wr + 1) % 48;
+      );
+    );
+    j += 1;
+  );
+
+  any_pin = 0;
+  j = 0; loop(48, vis_pin_act[j] ? any_pin = 1; j += 1;);
+  (activeVoices > 0 || any_pin || meterOut > 0.002) ? (
+    vis_cyl_spd += (0.026 - vis_cyl_spd) * 0.12;
+  ) : (
+    vis_cyl_spd *= 0.94;
+    vis_cyl_spd < 0.0004 ? vis_cyl_spd = 0;
+  );
+  vis_cyl_ph += vis_cyl_spd;
+  vis_cyl_ph >= TWO_PI ? vis_cyl_ph -= TWO_PI;
+
+  j = 0;
+  loop(48,
+    vis_pin_act[j] ? (
+      vis_pin_ang[j] -= max(0.015, vis_cyl_spd * 1.15);
+      vis_pin_ang[j] < -1.48 ? vis_pin_act[j] = 0;
+    );
+    j += 1;
+  );
+
+  vis_drift_ph += 0.0018 + slider25 * 0.00014;
+  vis_drift_ph >= TWO_PI ? vis_drift_ph -= TWO_PI;
+);
+
+// =========================================================================
+// SCENE 1: CAJA MUSICAL (Brushed Steel Cylinder & Graduated 30-Tine Comb)
+// Viewport: x=30..606 (w=576), y=122..550 (h=428)
+// =========================================================================
+function draw_scene_box(vx, vy, vw, vh) local(
+  cx0, cw, cy_top, cy_h, cyl_cy, cyl_r, j, yy, shade, sp, sp2, ang, py, px,
+  gx, gy, gr, g_ang, tine_x, tine_len, tip_y, base_y, dx, lvl, hov_ti, hit_nt,
+  tine_w, scr_x, res_x, res_y, res_r, rv
+) (
+  ui_well(vx, vy, vw, vh);
+
+  ui_col(0.085, 0.095, 0.110, 0.35);
+  ui_line(vx + 16, vy + 18, vx + vw - 16, vy + 18);
+  ui_line(vx + 16, vy + vh - 16, vx + vw - 16, vy + vh - 16);
+
+  cx0 = vx + 52; cw = vw - 104;
+  cy_top = vy + 28; cy_h = 166;
+  cyl_cy = cy_top + cy_h * 0.5;
+  cyl_r  = cy_h * 0.5;
+
+  ui_col(0.018, 0.022, 0.028, 0.75);
+  ui_box(cx0 - 4, cy_top + cy_h - 2, cw + 8, 12);
+
+  // Left winding gear
+  gx = cx0 - 22; gy = cyl_cy; gr = 20;
+  ui_col(0.11, 0.122, 0.138, 1); ui_dot(gx, gy, gr, 1);
+  ui_col(0.24, 0.265, 0.30, 0.9); ui_dot(gx, gy, gr, 0);
+  j = 0;
+  loop(12,
+    g_ang = vis_cyl_ph + j * (TWO_PI / 12);
+    ui_col(0.27, 0.295, 0.33, 0.85);
+    ui_line(gx + cos(g_ang) * (gr - 4), gy + sin(g_ang) * (gr - 4),
+            gx + cos(g_ang) * (gr + 3.5), gy + sin(g_ang) * (gr + 3.5));
+    j += 1;
+  );
+  ui_col(0.065, 0.073, 0.084, 1); ui_dot(gx, gy, 7, 1);
+  ui_brass(0.75); ui_dot(gx, gy, 3.2, 1);
+
+  // Right resonator balance wheel
+  res_x = cx0 + cw + 22; res_y = cyl_cy; res_r = 20;
+  ui_col(0.11, 0.122, 0.138, 1); ui_dot(res_x, res_y, res_r, 1);
+  ui_col(0.22, 0.245, 0.28, 0.9); ui_dot(res_x, res_y, res_r, 0);
+  j = 0;
+  loop(12,
+    g_ang = -vis_cyl_ph * 0.65 + j * (TWO_PI / 12);
+    rv = vis_res_sm[j];
+    ui_col(0.25 + rv * 0.36, 0.28 + rv * 0.48, 0.32 + rv * 0.52, 0.75 + rv * 0.25);
+    ui_line(res_x + cos(g_ang) * 7, res_y + sin(g_ang) * 7,
+            res_x + cos(g_ang) * (res_r - 2 + rv * 3), res_y + sin(g_ang) * (res_r - 2 + rv * 3));
+    j += 1;
+  );
+  ui_col(0.07, 0.078, 0.09, 1); ui_dot(res_x, res_y, 6, 1);
+  ui_brass(0.75); ui_dot(res_x, res_y, 2.8, 1);
+
+  // Cylinder end-caps
+  ui_col(0.145, 0.160, 0.180, 1); ui_box(cx0 - 11, cy_top + 6, 11, cy_h - 12);
+  ui_col(0.24, 0.265, 0.30, 0.9); ui_border(cx0 - 11, cy_top + 6, 11, cy_h - 12);
+  ui_col(0.145, 0.160, 0.180, 1); ui_box(cx0 + cw, cy_top + 6, 11, cy_h - 12);
+  ui_col(0.24, 0.265, 0.30, 0.9); ui_border(cx0 + cw, cy_top + 6, 11, cy_h - 12);
+
+  // Brushed-steel barrel shading
+  j = 0;
+  loop(32,
+    yy = cy_top + j * (cy_h / 32);
+    ang = (j / 31) * PI - PI * 0.5;
+    sp = max(0, cos(ang + 0.45));
+    sp2 = sp * sp;
+    shade = 0.088 + 0.072 * max(0, cos(ang + 0.32)) + 0.048 * (sp2 * sp2 * sp2);
+    ui_col(shade * 0.94, shade * 1.01, shade * 1.12, 1);
+    ui_box(cx0, yy, cw, cy_h / 32 + 0.8);
+    j += 1;
+  );
+
+  // Rotating machined grooves
+  j = 0;
+  loop(8,
+    ang = wrap(vis_cyl_ph + j * (TWO_PI / 8), TWO_PI) - PI;
+    abs(ang) < 1.48 ? (
+      py = cyl_cy + sin(ang) * (cyl_r - 3);
+      ui_col(0.28, 0.32, 0.37, 0.16 * cos(ang));
+      ui_line(cx0 + 2, py, cx0 + cw - 2, py);
+    );
+    j += 1;
+  );
+
+  // Pitch-track grooves aligned with 30 tines
+  j = 0;
+  loop(30,
+    px = cx0 + 14 + j * ((cw - 28) / 29);
+    ui_col(0.05, 0.06, 0.075, 0.24);
+    ui_line(px, cy_top + 2, px, cy_top + cy_h - 2);
+    j += 1;
+  );
+
+  ui_col(0.26, 0.29, 0.33, 0.9); ui_border(cx0, cy_top, cw, cy_h);
+  ui_col(0.36, 0.41, 0.47, 0.45); ui_line(cx0 + 1, cy_top + 1, cx0 + cw - 1, cy_top + 1);
+
+  // Rolling pins on cylinder face
+  j = 0;
+  loop(48,
+    vis_pin_act[j] ? (
+      ang = vis_pin_ang[j];
+      abs(ang) < 1.46 ? (
+        px = cx0 + 14 + vis_pin_ti[j] * ((cw - 28) / 29);
+        py = cyl_cy + sin(ang) * (cyl_r - 5);
+        shade = max(0.15, cos(ang));
+        ui_col(0.02, 0.025, 0.032, 0.65 * shade);
+        ui_dot(px + 1.1, py + 1.8, 2.2, 1);
+        ui_col(0.68 + vis_pin_vel[j] * 0.22, 0.76 + vis_pin_vel[j] * 0.16, 0.80 + vis_pin_vel[j] * 0.15, shade);
+        ui_dot(px, py, 2.3 + vis_pin_vel[j] * 0.7, 1);
+        ui_porc(0.85 * shade);
+        ui_dot(px - 0.5, py - 0.5, 0.9, 1);
+      );
+    );
+    j += 1;
+  );
+
+  // Graduated 30-Tine Steel Comb
+  base_y = vy + vh - 58;
+  tine_w = (cw - 28) / 29;
+  hov_ti = -1;
+
+  ui_hit(cx0 + 4, cy_top + cy_h + 2, cw - 8, (base_y + 18) - (cy_top + cy_h + 2)) ? (
+    ui_hover = 103;
+    hov_ti = floor(cl((ui_mx - (cx0 + 14)) / tine_w + 0.5, 0, 29));
+    hit_nt = 60 + hov_ti;
+    ui_click ? (
+      q_note(hit_nt, 0.82);
+      ui_play_note = hit_nt;
+    ) : (ui_down && ui_play_note >= 0 && ui_play_note != hit_nt) ? (
+      q_note(ui_play_note, 0);
+      q_note(hit_nt, 0.78);
+      ui_play_note = hit_nt;
+    );
+  );
+
+  ui_col(0.032, 0.037, 0.044, 0.85);
+  ui_box(cx0 + 6, cy_top + cy_h + 12, cw - 12, base_y - (cy_top + cy_h + 12));
+
+  j = 0;
+  loop(30,
+    tine_x = cx0 + 14 + j * tine_w;
+    tine_len = 152 - j * 2.55 - (j * j) * 0.018;
+    tip_y = base_y - tine_len;
+    lvl = vis_tine[j];
+    dx = lvl > 0.01 ? sin(vis_tine_ph[j]) * lvl * 2.6 : 0;
+
+    ui_col(0.11, 0.125, 0.145, 0.40);
+    ui_line(tine_x, cy_top + cy_h + 1, tine_x, tip_y - 3);
+
+    ui_col(0.025, 0.030, 0.038, 0.65);
+    ui_tri(tine_x - 3.0, base_y, tine_x + 3.4, base_y, tine_x + dx + 1.2, tip_y + 2);
+
+    lvl > 0.02 ? (
+      ui_col(0.32 + lvl * 0.44, 0.40 + lvl * 0.45, 0.47 + lvl * 0.43, 0.95);
+    ) : (j == hov_ti) ? (
+      ui_col(0.34, 0.39, 0.45, 1);
+    ) : (
+      ui_col(0.21 + (j % 2) * 0.018, 0.235 + (j % 2) * 0.018, 0.268 + (j % 2) * 0.018, 1);
+    );
+    ui_tri(tine_x - 3.4, base_y, tine_x + 3.4, base_y, tine_x + dx, tip_y);
+    ui_tri(tine_x - 3.4, base_y, tine_x + dx - 1.5, tip_y, tine_x + dx + 1.5, tip_y);
+
+    ui_col(0.55 + lvl * 0.38, 0.62 + lvl * 0.32, 0.68 + lvl * 0.28, 0.45 + lvl * 0.55);
+    ui_line(tine_x - 0.6, base_y - 2, tine_x + dx - 0.3, tip_y + 1);
+
+    lvl > 0.08 ? (
+      ui_porc(min(1, lvl * 1.15));
+      ui_dot(tine_x + dx, tip_y, 2.2 + lvl * 1.4, 1);
+      ui_notename(vis_tine_nt[j] > 0 ? vis_tine_nt[j] : (60 + j));
+      ui_porc(min(1, 0.45 + lvl * 0.75));
+      ui_center(tine_x, tip_y - 16, #vnote, 10);
+    ) : (j == hov_ti) ? (
+      ui_notename(60 + j);
+      ui_steel(0.95);
+      ui_center(tine_x, tip_y - 15, #vnote, 10);
+    );
+    j += 1;
+  );
+
+  // Comb Baseplate + 4 screws
+  ui_col(0.125, 0.138, 0.156, 1); ui_box(cx0, base_y, cw, 34);
+  ui_col(0.24, 0.265, 0.30, 0.85); ui_line(cx0 + 1, base_y + 1, cx0 + cw - 1, base_y + 1);
+  ui_col(0.18, 0.20, 0.23, 0.95); ui_border(cx0, base_y, cw, 34);
+
+  j = 0;
+  loop(4,
+    scr_x = cx0 + 26 + j * ((cw - 52) / 3);
+    ui_col(0.05, 0.055, 0.065, 0.8); ui_dot(scr_x, base_y + 18, 5.2, 1);
+    ui_brass(0.68); ui_dot(scr_x, base_y + 17, 4.6, 1);
+    ui_col(0.09, 0.095, 0.105, 0.9); ui_line(scr_x - 3.2, base_y + 15.6, scr_x + 3.2, base_y + 18.4);
+    j += 1;
+  );
+
+  ui_steel(0.75);
+  ui_center(cx0 + 14 + 0  * tine_w, base_y + 39, "C4", 9);
+  ui_center(cx0 + 14 + 7  * tine_w, base_y + 39, "G4", 9);
+  ui_center(cx0 + 14 + 12 * tine_w, base_y + 39, "C5", 9);
+  ui_center(cx0 + 14 + 19 * tine_w, base_y + 39, "G5", 9);
+  ui_center(cx0 + 14 + 24 * tine_w, base_y + 39, "C6", 9);
+);
+
+// =========================================================================
+// SCENE 2: MANDALA POLAR (Nordic Etched Harmonic Astrolabe)
+// Viewport: x=30..606 (w=576), y=122..550 (h=428)
+// =========================================================================
+function draw_scene_mandala(vx, vy, vw, vh) local(
+  cx, cy, r_out, r_in, j, k, ang, a1, a2, rx, x1, y1,
+  n_act, pv, nt, pc, oct, r_nt, tmp, idx0, idx1, mdx, mdy, md, mang, hov_pc, hov_oct, hit_nt,
+  res_r0, res_r1
+) (
+  ui_well(vx, vy, vw, vh);
+  cx = vx + vw * 0.5;
+  cy = vy + vh * 0.5;
+  r_out = 170;
+  r_in  = 40;
+
+  ui_col(0.13, 0.145, 0.165, 0.55);
+  ui_line(vx + 18, vy + 18, vx + 36, vy + 18); ui_line(vx + 18, vy + 18, vx + 18, vy + 36);
+  ui_line(vx + vw - 18, vy + 18, vx + vw - 36, vy + 18); ui_line(vx + vw - 18, vy + 18, vx + vw - 18, vy + 36);
+  ui_line(vx + 18, vy + vh - 18, vx + 36, vy + vh - 18); ui_line(vx + 18, vy + vh - 18, vx + 18, vy + vh - 36);
+  ui_line(vx + vw - 18, vy + vh - 18, vx + vw - 36, vy + vh - 18); ui_line(vx + vw - 18, vy + vh - 18, vx + vw - 18, vy + vh - 36);
+
+  ui_col(0.072, 0.080, 0.092, 1); ui_dot(cx, cy, r_out + 8, 1);
+  ui_col(0.18, 0.20, 0.23, 0.9); ui_dot(cx, cy, r_out + 8, 0);
+  ui_col(0.15, 0.17, 0.195, 0.85); ui_dot(cx, cy, r_out, 0);
+
+  j = 0;
+  loop(72,
+    ang = vis_drift_ph + j * (TWO_PI / 72);
+    rx = (j % 6 == 0) ? r_out - 2 : r_out + 2;
+    ui_col(0.24, 0.27, 0.31, (j % 6 == 0) ? 0.85 : 0.45);
+    ui_line(cx + sin(ang) * rx, cy - cos(ang) * rx, cx + sin(ang) * (r_out + 7), cy - cos(ang) * (r_out + 7));
+    j += 1;
+  );
+
+  j = 0;
+  loop(5,
+    rx = r_in + (j + 1) * ((r_out - r_in) / 5);
+    ui_col(0.145, 0.162, 0.184, (j == 2) ? 0.72 : 0.45);
+    ui_dot(cx, cy, rx, 0);
+    j += 1;
+  );
+
+  ui_col(0.17, 0.195, 0.225, 0.32);
+  j = 0;
+  loop(6,
+    a1 = j * (TWO_PI / 6);
+    a2 = (j + 1) * (TWO_PI / 6);
+    ui_line(cx + sin(a1) * r_out, cy - cos(a1) * r_out, cx + sin(a2) * r_out, cy - cos(a2) * r_out);
+    j += 1;
+  );
+
+  j = 0;
+  loop(12,
+    ang = j * (TWO_PI / 12);
+    ui_col(0.145, 0.162, 0.185, (j % 3 == 0) ? 0.65 : 0.38);
+    ui_line(cx + sin(ang) * r_in, cy - cos(ang) * r_in, cx + sin(ang) * r_out, cy - cos(ang) * r_out);
+    ui_col((j == 0 || j == 2 || j == 7) ? 0.72 : 0.50, (j == 0 || j == 2 || j == 7) ? 0.76 : 0.55, (j == 0 || j == 2 || j == 7) ? 0.82 : 0.61, 0.95);
+    ui_center(cx + sin(ang) * (r_out + 20), cy - cos(ang) * (r_out + 20) - 6, ui_pcname(j), 11);
+    j += 1;
+  );
+
+  mdx = ui_mx - cx; mdy = ui_my - cy;
+  md = sqrt(mdx * mdx + mdy * mdy);
+  md >= r_in && md <= r_out + 10 ? (
+    ui_hover = 103;
+    mang = atan2(mdx, -mdy);
+    mang < 0 ? mang += TWO_PI;
+    hov_pc = floor(mang / (TWO_PI / 12) + 0.5) % 12;
+    hov_oct = 3 + floor(cl((md - r_in) / (r_out - r_in) * 4, 0, 3.99));
+    hit_nt = (hov_oct + 1) * 12 + hov_pc;
+    a1 = hov_pc * (TWO_PI / 12);
+    r_nt = r_in + (hov_oct - 1.5) * ((r_out - r_in) / 5);
+    ui_steel(0.55); ui_dot(cx + sin(a1) * r_nt, cy - cos(a1) * r_nt, 5, 0);
+    ui_click ? (
+      q_note(hit_nt, 0.82);
+      ui_play_note = hit_nt;
+    ) : (ui_down && ui_play_note >= 0 && ui_play_note != hit_nt) ? (
+      q_note(ui_play_note, 0);
+      q_note(hit_nt, 0.78);
+      ui_play_note = hit_nt;
+    );
+  );
+
+  ui_col(0.062, 0.070, 0.082, 1); ui_dot(cx, cy, r_in, 1);
+  ui_col(0.20, 0.23, 0.27, 0.8); ui_dot(cx, cy, r_in, 0);
+  j = 0;
+  loop(12,
+    a1 = j * (TWO_PI / 12);
+    a2 = ((j + 1) % 12) * (TWO_PI / 12);
+    res_r0 = 14 + vis_res_sm[j] * 21 + min(6, meterOut * 12);
+    res_r1 = 14 + vis_res_sm[(j + 1) % 12] * 21 + min(6, meterOut * 12);
+    ui_ice(0.14 + vis_res_sm[j] * 0.25);
+    ui_tri(cx, cy, cx + sin(a1) * res_r0, cy - cos(a1) * res_r0, cx + sin(a2) * res_r1, cy - cos(a2) * res_r1);
+    ui_ice(0.45 + vis_res_sm[j] * 0.45);
+    ui_line(cx + sin(a1) * res_r0, cy - cos(a1) * res_r0, cx + sin(a2) * res_r1, cy - cos(a2) * res_r1);
+    j += 1;
+  );
+  ui_brass(0.65); ui_dot(cx, cy, 2.5, 1);
+
+  n_act = 0;
+  j = 0;
+  loop(16,
+    pv = vm + j * stride;
+    pv[0] && pv[6] > 0.015 ? (
+      nt = floor(pv[1] + 0.5);
+      pc = nt - floor(nt / 12) * 12;
+      oct = cl(floor(nt / 12) - 1, 2, 6);
+      ang = pc * (TWO_PI / 12);
+      r_nt = r_in + (oct - 1.5) * ((r_out - r_in) / 5);
+      vis_m_x[n_act] = cx + sin(ang) * r_nt;
+      vis_m_y[n_act] = cy - cos(ang) * r_nt;
+      vis_m_ang[n_act] = ang + oct * 0.001;
+      vis_m_lvl[n_act] = cl(pv[6] * (0.4 + 0.6 * pv[5]), 0, 1);
+      vis_m_nt[n_act] = nt;
+      vis_m_ord[n_act] = n_act;
+      n_act += 1;
+    );
+    j += 1;
+  );
+
+  j = 0;
+  loop(max(0, n_act - 1),
+    k = j + 1;
+    loop(n_act - 1 - j,
+      vis_m_ang[vis_m_ord[k]] < vis_m_ang[vis_m_ord[j]] ? (
+        tmp = vis_m_ord[j]; vis_m_ord[j] = vis_m_ord[k]; vis_m_ord[k] = tmp;
+      );
+      k += 1;
+    );
+    j += 1;
+  );
+
+  n_act >= 3 ? (
+    j = 1;
+    loop(n_act - 2,
+      idx0 = vis_m_ord[0]; idx1 = vis_m_ord[j]; k = vis_m_ord[j + 1];
+      ui_ice(0.085);
+      ui_tri(vis_m_x[idx0], vis_m_y[idx0], vis_m_x[idx1], vis_m_y[idx1], vis_m_x[k], vis_m_y[k]);
+      j += 1;
+    );
+  );
+  n_act >= 2 ? (
+    j = 0;
+    loop(n_act,
+      idx0 = vis_m_ord[j];
+      idx1 = vis_m_ord[(j + 1) % n_act];
+      ui_ice(0.55);
+      ui_line(vis_m_x[idx0], vis_m_y[idx0], vis_m_x[idx1], vis_m_y[idx1]);
+      j += 1;
+    );
+  );
+
+  j = 0;
+  loop(n_act,
+    x1 = vis_m_x[j]; y1 = vis_m_y[j]; tmp = vis_m_lvl[j];
+    ui_ice(0.20 * tmp);
+    ui_line(cx, cy, x1, y1);
+    ui_col(0.055, 0.064, 0.076, 0.95); ui_dot(x1, y1, 7.5 + tmp * 2.5, 1);
+    ui_ice(0.75 + tmp * 0.25); ui_dot(x1, y1, 7.5 + tmp * 2.5, 0);
+    ui_porc(0.95); ui_dot(x1, y1, 3.0 + tmp * 1.2, 1);
+    ui_notename(vis_m_nt[j]);
+    ui_porc(0.95);
+    ui_center(x1, y1 - 21, #vnote, 10);
+    j += 1;
+  );
+
+  ui_steel(0.55);
+  ui_txt(vx + 18, vy + vh - 26, tr("OCTAVAS 2-6", "OCTAVES 2-6"), 9);
+  ui_right(vx + vw - 18, vy + vh - 26, tr("RES. RE LIDIO", "D LYDIAN RES"), 9);
+);
+
+// =========================================================================
+// SCENE 3: CATEDRAL DE HIELO (Frosted Glass Organ Pipes & Minimal Rose Oculus)
+// Viewport: x=30..606 (w=576), y=122..550 (h=428)
+// =========================================================================
+function draw_scene_cathedral(vx, vy, vw, vh) local(
+  cx, oc_y, oc_r, j, ang, a1, a2, rv, p_x0, p_w, step_x, chest_y, foot_h,
+  px, pipe_h, top_y, mouth_y, lvl, atk_p, fill_h, hov_pi, hit_nt, halo_f
+) (
+  ui_well(vx, vy, vw, vh);
+  cx = vx + vw * 0.5;
+  oc_y = vy + 76;
+  oc_r = 52;
+  halo_f = cl(slider14 * 0.01, 0, 1);
+
+  ui_col(0.12, 0.135, 0.155, 0.55);
+  ui_line(vx + 22, vy + vh - 46, vx + 22, vy + 96);
+  ui_line(vx + vw - 22, vy + vh - 46, vx + vw - 22, vy + 96);
+  ui_line(vx + 22, vy + 96, cx - 105, vy + 18);
+  ui_line(vx + vw - 22, vy + 96, cx + 105, vy + 18);
+  ui_line(cx - 105, vy + 18, cx + 105, vy + 18);
+
+  ui_col(0.068, 0.076, 0.088, 1); ui_dot(cx, oc_y, oc_r + 5, 1);
+  ui_col(0.19, 0.215, 0.25, 0.85); ui_dot(cx, oc_y, oc_r + 5, 0);
+  ui_col(0.15, 0.17, 0.20, 0.75); ui_dot(cx, oc_y, oc_r, 0);
+  ui_col(0.15, 0.17, 0.20, 0.55); ui_dot(cx, oc_y, oc_r * 0.54, 0);
+
+  j = 0;
+  loop(12,
+    ang = j * (TWO_PI / 12);
+    a1 = ang - 0.19; a2 = ang + 0.19;
+    rv = cl(vis_res_sm[j] * 0.85 + halo_f * 0.16 + meterOut * 0.25, 0, 1);
+    ui_ice(0.05 + rv * 0.24);
+    ui_tri(cx + sin(ang) * 10, oc_y - cos(ang) * 10,
+           cx + sin(a1) * (oc_r * 0.86), oc_y - cos(a1) * (oc_r * 0.86),
+           cx + sin(a2) * (oc_r * 0.86), oc_y - cos(a2) * (oc_r * 0.86));
+    ui_col(0.19, 0.215, 0.25, 0.75);
+    ui_line(cx + sin(ang) * 10, oc_y - cos(ang) * 10, cx + sin(ang) * oc_r, oc_y - cos(ang) * oc_r);
+    j += 1;
+  );
+  ui_col(0.07, 0.078, 0.092, 1); ui_dot(cx, oc_y, 10, 1);
+  ui_ice(0.45 + halo_f * 0.35); ui_dot(cx, oc_y, 10, 0);
+  ui_brass(0.6); ui_dot(cx, oc_y, 2.6, 1);
+
+  chest_y = vy + vh - 56;
+  foot_h = 26;
+  p_x0 = vx + 38;
+  step_x = (vw - 76) / 28;
+  p_w = 11.5;
+  hov_pi = -1;
+
+  ui_hit(p_x0 - 8, vy + 142, (vw - 76) + 16, chest_y - (vy + 142)) ? (
+    ui_hover = 103;
+    hov_pi = floor(cl((ui_mx - p_x0) / step_x + 0.5, 0, 28));
+    hit_nt = 57 + hov_pi;
+    ui_click ? (
+      q_note(hit_nt, 0.82);
+      ui_play_note = hit_nt;
+    ) : (ui_down && ui_play_note >= 0 && ui_play_note != hit_nt) ? (
+      q_note(ui_play_note, 0);
+      q_note(hit_nt, 0.78);
+      ui_play_note = hit_nt;
+    );
+  );
+
+  ui_col(0.135, 0.150, 0.172, 0.9); ui_box(p_x0 - 14, chest_y - foot_h - 46, (vw - 76) + 28, 4);
+  ui_col(0.22, 0.245, 0.28, 0.75); ui_line(p_x0 - 14, chest_y - foot_h - 46, p_x0 + (vw - 76) + 14, chest_y - foot_h - 46);
+
+  j = 0;
+  loop(29,
+    px = p_x0 + j * step_x;
+    pipe_h = 232 - j * 4.4 + (j * j) * 0.032;
+    mouth_y = chest_y - foot_h;
+    top_y = mouth_y - pipe_h;
+    lvl = vis_pipe[j];
+    atk_p = vis_pipe_atk[j];
+
+    ui_col(0.145 + lvl * 0.14, 0.162 + lvl * 0.18, 0.184 + lvl * 0.20, 1);
+    ui_tri(px - p_w * 0.5, mouth_y, px + p_w * 0.5, mouth_y, px, chest_y);
+    ui_col(0.24, 0.27, 0.31, 0.8);
+    ui_line(px - p_w * 0.5, mouth_y, px, chest_y);
+    ui_line(px + p_w * 0.5, mouth_y, px, chest_y);
+
+    ui_col(0.088 + (j == hov_pi) * 0.035, 0.098 + (j == hov_pi) * 0.04, 0.114 + (j == hov_pi) * 0.045, 1);
+    ui_box(px - p_w * 0.5, top_y, p_w, pipe_h);
+
+    lvl > 0.01 ? (
+      fill_h = pipe_h * cl(0.18 + lvl * 0.82, 0, 1);
+      ui_ice(0.16 + lvl * 0.44);
+      ui_box(px - p_w * 0.5 + 1, mouth_y - fill_h, p_w - 2, fill_h);
+      ui_porc(0.25 + lvl * 0.58);
+      ui_box(px - 1.5, mouth_y - fill_h + 2, 3, max(1, fill_h - 4));
+    );
+
+    ui_col(0.32 + lvl * 0.36, 0.36 + lvl * 0.38, 0.41 + lvl * 0.36, 0.55 + lvl * 0.35);
+    ui_line(px - p_w * 0.5 + 1.5, top_y + 1, px - p_w * 0.5 + 1.5, mouth_y - 1);
+    ui_col(0.19 + lvl * 0.22, 0.215 + lvl * 0.25, 0.25 + lvl * 0.25, 0.9);
+    ui_border(px - p_w * 0.5, top_y, p_w, pipe_h);
+
+    ui_col(0.26 + lvl * 0.25, 0.29 + lvl * 0.28, 0.33 + lvl * 0.28, 0.95);
+    ui_box(px - p_w * 0.5 - 0.5, top_y, p_w + 1, 3);
+
+    ui_col(0.035, 0.040, 0.048, 1);
+    ui_box(px - p_w * 0.34, mouth_y - 7, p_w * 0.68, 5);
+    (lvl > 0.05 || atk_p > 0.05) ? (
+      ui_porc(cl(lvl * 0.6 + atk_p * 0.5, 0, 0.95));
+      ui_line(px - p_w * 0.34, mouth_y - 7, px + p_w * 0.34, mouth_y - 7);
+    );
+
+    lvl > 0.08 ? (
+      ui_notename(vis_pipe_nt[j] > 0 ? vis_pipe_nt[j] : (57 + j));
+      ui_porc(min(1, 0.48 + lvl * 0.72));
+      ui_center(px, top_y - 16, #vnote, 10);
+    ) : (j == hov_pi) ? (
+      ui_notename(57 + j);
+      ui_steel(0.95);
+      ui_center(px, top_y - 15, #vnote, 10);
+    );
+    j += 1;
+  );
+
+  ui_col(0.118, 0.130, 0.148, 1); ui_box(p_x0 - 16, chest_y, (vw - 76) + 32, 30);
+  ui_col(0.24, 0.265, 0.30, 0.8); ui_line(p_x0 - 15, chest_y + 1, p_x0 + (vw - 76) + 15, chest_y + 1);
+  ui_col(0.18, 0.20, 0.23, 0.95); ui_border(p_x0 - 16, chest_y, (vw - 76) + 32, 30);
+
+  ui_steel(0.72);
+  ui_center(p_x0 + 0  * step_x, chest_y + 10, "A3", 9);
+  ui_center(p_x0 + 3  * step_x, chest_y + 10, "C4", 9);
+  ui_center(p_x0 + 10 * step_x, chest_y + 10, "G4", 9);
+  ui_center(p_x0 + 15 * step_x, chest_y + 10, "C5", 9);
+  ui_center(p_x0 + 22 * step_x, chest_y + 10, "G5", 9);
+  ui_center(p_x0 + 27 * step_x, chest_y + 10, "C6", 9);
+);
+
+// =========================================================================
+// MAIN @gfx FRAME
+// =========================================================================
+ui_s = max(0.001, min(gfx_w / 1000, gfx_h / 700));
+ui_ox = (gfx_w - 1000 * ui_s) * 0.5;
+ui_oy = (gfx_h - 700 * ui_s) * 0.5;
+ui_mx = (mouse_x - ui_ox) / ui_s;
+ui_my = (mouse_y - ui_oy) / ui_s;
+ui_down = (mouse_cap & 1) != 0;
+ui_rd = (mouse_cap & 2) != 0;
+ui_click = ui_down && !ui_last;
+ui_rclick = ui_rd && !ui_lastR;
+ui_hover = 0;
+
+!ui_down && mx_pad_drag ? (ui_end(23); ui_end(24); mx_pad_drag = 0;);
+!ui_down && ui_active > 0 ? (ui_end(ui_active); ui_active = 0;);
+!ui_down && ui_play_note >= 0 ? (q_note(ui_play_note, 0); ui_play_note = -1;);
+
+vis_update();
+
+// Outer matte dark slate chassis
+ui_col(0.075, 0.083, 0.095, 1); gfx_rect(0, 0, gfx_w, gfx_h);
+
+// --- TOP HEADER BAR (y: 0..64) ---
+ui_col(0.095, 0.105, 0.120, 1); ui_box(0, 0, 1000, 64);
+ui_col(0.175, 0.195, 0.220, 0.9); ui_line(0, 64, 1000, 64);
+
+ui_ice(0.82);
+ui_line(30, 18, 30, 36);
+ui_line(22.2, 22.5, 37.8, 31.5);
+ui_line(37.8, 22.5, 22.2, 31.5);
+ui_porc(0.92); ui_dot(30, 27, 2.2, 1);
+ui_porc(0.96); ui_txt_b(46, 14, "NIVAL", 22);
+ui_ice(0.90); ui_txt(121, 21, "6.2", 12);
+ui_steel(0.75); ui_txt(47, 41, "PARANOID AUDIO", 9);
+
+ui_btn(214, 15, 28, 34, "<", 0, 13) ? loadpreset(preset < 0 ? 103 : (preset + 103) % 104);
+ui_over_pre = ui_hit(244, 15, 260, 34);
+ui_well(244, 15, 260, 34);
+ui_over_pre ? (ui_col(0.14, 0.16, 0.185, 0.45); ui_box(245, 16, 258, 32););
+ui_porc(0.94); ui_txt(255, 25, ptitle(preset), 12);
+ui_steel(0.85); ui_tri(489, 29, 497, 29, 493, 35);
+ui_click && ui_over_pre ? (
+  gfx_x = ui_ox + 244 * ui_s; gfx_y = ui_oy + 50 * ui_s;
+  ui_pick = gfx_showmenu(#pmenu);
+  ui_pick > 0 && ui_pick <= 104 ? loadpreset(ui_pick - 1);
+);
+ui_btn(506, 15, 28, 34, ">", 0, 13) ? loadpreset((preset + 1) % 104);
+
+ui_btn(546, 15, 72, 34, tr("GUARDAR A", "STORE A"), ui_cv, 10) ? ui_store();
+ui_btn(622, 15, 40, 34, "A/B", ui_cv, 10) ? ui_swap();
+ui_btn(666, 15, 68, 34, tr("DESHACER", "UNDO"), undoValid, 10) ? swapab();
+ui_btn(738, 15, 56, 34, tr("VARIAR", "VARY"), 0, 10) ? ui_random();
+ui_btn(798, 15, 54, 34, tr("PANICO", "PANIC"), 0, 10) ? panic = 1;
+ui_btn(856, 15, 44, 34, "INIT", 0, 10) ? loadpreset(-1);
+
+ui_hit(912, 15, 68, 34) ? ui_hover = 101;
+ui_seg(912, 15, 34, 34, "ES", ui_lang == 0, 10) ? ui_lang = 0;
+ui_seg(946, 15, 34, 34, "EN", ui_lang == 1, 10) ? ui_lang = 1;
+
+// =========================================================================
+// LEFT MAIN STAGE PANEL (x: 20..616, w=596, y: 76..600, h=524)
+// =========================================================================
+ui_panel(20, 76, 596, 524, 0.095, 0.104, 0.118);
+
+ui_eff_scene = (ui_scene == 0) ? ui_auto_scene(floor(slider13 + 0.5)) : ui_scene;
+
+ui_page == 4 ? (
+  ui_porc(0.95); ui_txt_b(32, 91, tr("ESTUDIO MORPH", "MORPH STUDIO"), 12);
+  ui_steel(0.8); ui_txt(152, 92, tr("CAPAS HIBRIDAS", "HYBRID LAYERS"), 10);
+
+  ui_hit(364, 84, 240, 28) ? ui_hover = 19;
+  ui_seg(364, 84, 80, 28, tr("SIMPLE", "SINGLE"), slider19 == 0, 10) ? ui_once(19, 0);
+  ui_seg(444, 84, 76, 28, "DUAL", slider19 == 1, 10) ? ui_once(19, 1);
+  ui_seg(520, 84, 84, 28, tr("XY CUAD", "XY QUAD"), slider19 == 2, 10) ? ui_once(19, 2);
+
+  ui_well(32, 122, 572, 264);
+
+  ui_mx_f = cl(slider23 * 0.01, 0, 1);
+  ui_my_f = cl(slider24 * 0.01, 0, 1);
+  slider19 == 0 ? (ui_wA = 1; ui_wB = 0; ui_wC = 0; ui_wD = 0;) :
+  slider19 == 1 ? (ui_wA = 1 - ui_mx_f; ui_wB = ui_mx_f; ui_wC = 0; ui_wD = 0;) :
+                  (ui_wA = (1 - ui_mx_f) * (1 - ui_my_f); ui_wB = ui_mx_f * (1 - ui_my_f);
+                   ui_wC = (1 - ui_mx_f) * ui_my_f;       ui_wD = ui_mx_f * ui_my_f;);
+
+  ui_col(0.14, 0.16, 0.185, 0.55);
+  ui_j = 1; loop(7, ui_line(32 + ui_j * (572 / 8), 123, 32 + ui_j * (572 / 8), 385); ui_j += 1;);
+  ui_j = 1; loop(3, ui_line(33, 122 + ui_j * (264 / 4), 603, 122 + ui_j * (264 / 4)); ui_j += 1;);
+  ui_col(0.20, 0.23, 0.265, 0.7);
+  ui_line(318, 123, 318, 385);
+  ui_line(33, 254, 603, 254);
+
+  ui_ice(0.13 * ui_wA); ui_box(33, 123, 285, 131);
+  ui_ice(0.13 * ui_wB); ui_box(318, 123, 285, 131);
+  ui_ice(0.13 * ui_wC); ui_box(33, 254, 285, 131);
+  ui_ice(0.13 * ui_wD); ui_box(318, 254, 285, 131);
+
+  sprintf(#xy_lbl, "A  %.0f%%", ui_wA * 100);
+  ui_porc(0.45 + ui_wA * 0.55); ui_txt(42, 132, #xy_lbl, 11);
+  sprintf(#xy_lbl, "B  %.0f%%", ui_wB * 100);
+  ui_porc(0.35 + ui_wB * 0.65); ui_right(594, 132, #xy_lbl, 11);
+  sprintf(#xy_lbl, "C  %.0f%%", ui_wC * 100);
+  ui_porc(0.30 + ui_wC * 0.70); ui_txt(42, 366, #xy_lbl, 11);
+  sprintf(#xy_lbl, "D  %.0f%%", ui_wD * 100);
+  ui_porc(0.30 + ui_wD * 0.70); ui_right(594, 366, #xy_lbl, 11);
+
+  mx_pad_x = 32 + 572 * ui_mx_f;
+  mx_pad_y = slider19 == 2 ? (122 + 264 * ui_my_f) : 254;
+  ui_ice(0.50);
+  ui_line(mx_pad_x, 123, mx_pad_x, 385);
+  slider19 == 2 ? ui_line(33, mx_pad_y, 603, mx_pad_y);
+  ui_col(0.05, 0.06, 0.075, 0.95); ui_dot(mx_pad_x, mx_pad_y, 11, 1);
+  ui_ice(0.95); ui_dot(mx_pad_x, mx_pad_y, 11, 0);
+  ui_porc(1); ui_dot(mx_pad_x, mx_pad_y, 4, 1);
+
+  ui_hit(32, 122, 572, 264) ? ui_hover = 23;
+  ui_click && ui_hit(32, 122, 572, 264) ? (snapshot(); mx_pad_drag = 1;);
+  mx_pad_drag && ui_down ? (
+    ui_change(23, 100 * cl((ui_mx - 32) / 572, 0, 1));
+    slider19 == 2 ? ui_change(24, 100 * cl((ui_my - 122) / 264, 0, 1));
+  );
+
+  ui_hit(32, 398, 280, 68) ? ui_hover = 13;
+  ui_panel(32, 398, 280, 68, 0.112, 0.123, 0.140);
+  ui_ice(0.9); ui_txt(44, 406, tr("A  /  MODELO PRINCIPAL", "A  /  PRIMARY MODEL"), 10);
+  ui_btn(44, 425, 256, 30, modelname(floor(slider13 + 0.5)), 1, 11) ? (
+    gfx_x = ui_ox + 44 * ui_s; gfx_y = ui_oy + 456 * ui_s;
+    mx_pick = gfx_showmenu(ui_choices(13));
+    mx_pick > 0 && mx_pick <= 16 ? ui_once(13, mx_pick - 1);
+  );
+
+  ui_hit(324, 398, 280, 68) ? ui_hover = 20;
+  ui_panel(324, 398, 280, 68, 0.106, 0.116, 0.132);
+  slider19 >= 1 ? ui_ice(0.9) : ui_steel(0.55);
+  ui_txt(336, 406, tr("B  /  SEGUNDA CAPA", "B  /  SECOND LAYER"), 10);
+  ui_btn(336, 425, 256, 30, modelname(floor(slider20 + 0.5)), slider19 >= 1, 11) ? (
+    gfx_x = ui_ox + 336 * ui_s; gfx_y = ui_oy + 456 * ui_s;
+    mx_pick = gfx_showmenu(ui_choices(13));
+    mx_pick > 0 && mx_pick <= 16 ? ui_once(20, mx_pick - 1);
+  );
+
+  ui_hit(32, 476, 280, 68) ? ui_hover = 21;
+  ui_panel(32, 476, 280, 68, 0.106, 0.116, 0.132);
+  slider19 == 2 ? ui_ice(0.9) : ui_steel(0.55);
+  ui_txt(44, 484, tr("C  /  INFERIOR IZQ.", "C  /  LOWER LEFT"), 10);
+  ui_btn(44, 503, 256, 30, modelname(floor(slider21 + 0.5)), slider19 == 2, 11) ? (
+    gfx_x = ui_ox + 44 * ui_s; gfx_y = ui_oy + 534 * ui_s;
+    mx_pick = gfx_showmenu(ui_choices(13));
+    mx_pick > 0 && mx_pick <= 16 ? ui_once(21, mx_pick - 1);
+  );
+
+  ui_hit(324, 476, 280, 68) ? ui_hover = 22;
+  ui_panel(324, 476, 280, 68, 0.106, 0.116, 0.132);
+  slider19 == 2 ? ui_ice(0.9) : ui_steel(0.55);
+  ui_txt(336, 484, tr("D  /  INFERIOR DER.", "D  /  LOWER RIGHT"), 10);
+  ui_btn(336, 503, 256, 30, modelname(floor(slider22 + 0.5)), slider19 == 2, 11) ? (
+    gfx_x = ui_ox + 336 * ui_s; gfx_y = ui_oy + 534 * ui_s;
+    mx_pick = gfx_showmenu(ui_choices(13));
+    mx_pick > 0 && mx_pick <= 16 ? ui_once(22, mx_pick - 1);
+  );
+
+) : ui_page == 2 ? (
+  ui_porc(0.95); ui_txt_b(32, 91, tr("GUIA RAPIDA DE NIVAL 6.2", "NIVAL 6.2 QUICK GUIDE"), 12);
+  ui_well(32, 122, 572, 428);
+
+  ui_ice(0.95); ui_txt_b(52, 144, tr("INSTRUMENTO INTERACTIVO", "INTERACTIVE INSTRUMENT"), 12);
+  ui_porc(0.84);
+  ui_txt(52, 166, tr("Toca MIDI en esta pista, pulsa ACORDE TEST abajo, o haz clic directo sobre las", "Play MIDI on this track, click TEST CHORD below, or click/drag directly on the"), 12);
+  ui_txt(52, 184, tr("lenguetas de la Caja, el Mandala polar o los tubos de la Catedral para tocar.", "Music Box tines, Polar Mandala or Cathedral organ pipes to audition notes."), 12);
+
+  ui_ice(0.95); ui_txt_b(52, 220, tr("ESCENARIOS VISUALES (AUTO / CAJA / MANDALA / CATEDRAL)", "VISUAL SCENES (AUTO / BOX / MANDALA / HALL)"), 12);
+  ui_porc(0.84);
+  ui_txt(52, 242, tr("AUTO cambia la vista segun el motor activo. Tambien puedes fijar cualquier vista", "AUTO adapts the viewport to the active engine. You can also lock any scene"), 12);
+  ui_txt(52, 260, tr("manualmente; tu eleccion y el idioma ES/EN se guardan con el proyecto.", "manually; both your scene choice and ES/EN language save with the project."), 12);
+
+  ui_ice(0.95); ui_txt_b(52, 296, tr("SAMPLES WAV + 16 MOTORES + CAPAS XY", "WAV SAMPLES + 16 ENGINES + XY LAYERS"), 12);
+  ui_porc(0.84);
+  ui_txt(52, 318, tr("Modelo 0 (Acoustic Box WAV) carga tus samples reales y los mezcla con sintesis.", "Model 0 (Acoustic Box WAV) loads your real samples and blends them with synth."), 12);
+  ui_txt(52, 336, tr("Coloca la carpeta Samples/ junto a Nival6.jsfx en Effects/ (o en Data/Samples/).", "Place the Samples/ folder next to Nival6.jsfx in Effects/ (or in Data/Samples/)."), 12);;
+
+  ui_ice(0.95); ui_txt_b(52, 372, tr("FLUJO DE TRABAJO Y SALIDA SEGURA", "WORKFLOW & SAFE MONITORING"), 12);
+  ui_porc(0.84);
+  ui_txt(52, 394, tr("Ctrl + arrastre = ajuste fino  |  Clic derecho = reset al valor inicial.", "Ctrl + drag = fine tuning  |  Right-click = reset control to default."), 12);
+  ui_txt(52, 412, tr("El fader Salida se mantiene fijo al cambiar de preset para proteger tus oidos.", "The Output fader stays fixed across presets to protect your monitoring."), 12);
+
+  wav_ok > 0 ? sprintf(#wbadge, "WAV %d/%d  (%s)", wav_ok, wav_exp, #lib_name) : sprintf(#wbadge, "%s", tr("MODO SINTESIS (Sin WAVs)", "SYNTH MODE (No WAVs)"));
+  ui_steel(0.85); ui_txt(52, 456, #wbadge, 11);
+
+  ui_btn(52, 488, 224, 34, native ? tr("OCULTAR PARAMS DEL HOST", "HIDE HOST PARAMS") : tr("MOSTRAR PARAMS DEL HOST", "SHOW HOST PARAMS"), native, 11) ? (
+    native = !native; slider_show(-1, native);
+  );
+
+) : (
+  ui_hit(30, 84, 206, 28) ? ui_hover = 13;
+  ui_btn(30, 84, 206, 28, modelname(floor(slider13 + 0.5)), 0, 11) ? (
+    gfx_x = ui_ox + 30 * ui_s; gfx_y = ui_oy + 114 * ui_s;
+    ui_modelpick = gfx_showmenu(ui_choices(13));
+    ui_modelpick > 0 && ui_modelpick <= 16 ? ui_once(13, ui_modelpick - 1);
+  );
+
+  wav_ok > 0 ? sprintf(#wbadge, "WAV %d/%d", wav_ok, wav_exp) : sprintf(#wbadge, "%s", tr("SINTESIS", "SYNTH"));
+  wav_ok > 0 ? ui_col(0.11, 0.16, 0.18, 1) : ui_col(0.16, 0.145, 0.125, 1);
+  ui_box(242, 84, 94, 28);
+  wav_ok > 0 ? ui_col(0.24, 0.35, 0.40, 0.9) : ui_col(0.34, 0.30, 0.24, 0.9);
+  ui_border(242, 84, 94, 28);
+  wav_ok > 0 ? ui_ice(0.95) : ui_brass(0.95);
+  ui_center(289, 92, #wbadge, 10);
+
+  ui_hit(344, 84, 262, 28) ? ui_hover = 102;
+  ui_seg(344, 84, 54, 28, "AUTO", ui_scene == 0, 10) ? ui_scene = 0;
+  ui_seg(398, 84, 58, 28, tr("CAJA", "BOX"), ui_scene == 1, 10) ? ui_scene = 1;
+  ui_seg(456, 84, 74, 28, "MANDALA", ui_scene == 2, 10) ? ui_scene = 2;
+  ui_seg(530, 84, 76, 28, tr("CATEDRAL", "HALL"), ui_scene == 3, 10) ? ui_scene = 3;
+
+  ui_eff_scene == 1 ? draw_scene_box(30, 122, 576, 428) :
+  ui_eff_scene == 2 ? draw_scene_mandala(30, 122, 576, 428) :
+                      draw_scene_cathedral(30, 122, 576, 428);
+);
+
+activeVoices > 0 ? ui_ice(0.95) : ui_col(0.24, 0.27, 0.31, 0.9);
+ui_dot(38, 575, 3.2, 1);
+
+ui_scene == 0 ? (
+  sprintf(#vcount, tr("%.0f voces  |  %s  |  AUTO: %s", "%.0f voices  |  %s  |  AUTO: %s"),
+    activeVoices,
+    mx_mode == 0 ? tr("Simple", "Single") : mx_mode == 1 ? "Dual" : tr("XY Cuad", "XY Quad"),
+    ui_scene_label(ui_eff_scene));
+) : (
+  sprintf(#vcount, tr("%.0f voces  |  %s  |  %s", "%.0f voices  |  %s  |  %s"),
+    activeVoices,
+    mx_mode == 0 ? tr("Simple", "Single") : mx_mode == 1 ? "Dual" : tr("XY Cuad", "XY Quad"),
+    ui_scene_label(ui_eff_scene));
+);
+ui_steel(0.92); ui_txt(49, 569, #vcount, 11);
+
+ui_btn(364, 561, 116, 28, tr("ACORDE TEST", "TEST CHORD"), aud_step >= 0 || aud_hold, 10) ? (aud_step = 0; aud_cnt = 0;);
+ui_btn(486, 561, 120, 28, tr("ENFOQUE SOLO", "SOLO FOCUS"), 0, 10) ? (
+  snapshot();
+  slider2 = min(slider2, 8); slider3 = min(slider3, 900);
+  slider8 = min(slider8, 28); slider9 = min(slider9, 20);
+  slider14 = min(slider14, 24); slider18 = min(slider18, 6);
+  preset = -1; sliderchange(-1);
+);
+
+// =========================================================================
+// RIGHT CONTROL CONSOLE (x: 628..980, w=352, y: 76..600, h=524)
+// Fixed 2x3 Dial Matrix for Muscle Memory
+// =========================================================================
+ui_panel(628, 76, 352, 524, 0.098, 0.108, 0.123);
+
+ui_seg(636, 84, 72, 30, tr("SONIDO", "SOUND"),  ui_page == 0, 10) ? ui_page = 0;
+ui_seg(711, 84, 74, 30, tr("ESPACIO", "SPACE"), ui_page == 1, 10) ? ui_page = 1;
+ui_seg(788, 84, 72, 30, tr("MODELO", "MODEL"),  ui_page == 3, 10) ? ui_page = 3;
+ui_seg(863, 84, 72, 30, tr("CAPAS", "LAYERS"),  ui_page == 4, 10) ? ui_page = 4;
+ui_seg(938, 84, 34, 30, "?",                    ui_page == 2, 11) ? ui_page = 2;
+
+ui_steel(0.75);
+ui_txt(640, 126,
+  ui_page == 0 ? tr("ENVOLVENTE Y TIMBRE", "ENVELOPE & TIMBRE") :
+  ui_page == 1 ? tr("CAMARA, APERTURA Y TONO", "SPACE, SPREAD & TONE") :
+  ui_page == 3 ? tr("MOTOR, CUERPO Y HALO", "ENGINE, BODY & HALO") :
+  ui_page == 4 ? tr("MORPH XY Y EFECTOS CRISTAL", "XY MORPH & CRYSTAL FX") :
+                 tr("ENVOLVENTE Y TIMBRE (ACCESO RAPIDO)", "ENVELOPE & TIMBRE (QUICK ACCESS)"),
+  10);
+ui_col(0.165, 0.184, 0.210, 0.9); ui_line(636, 146, 972, 146);
+
+ui_col(0.150, 0.167, 0.190, 0.75);
+ui_line(804, 154, 804, 586);
+ui_line(640, 296, 968, 296);
+ui_line(640, 442, 968, 442);
+
+ui_page == 1 ? (
+  ui_control(7,  636, 150, 168, 146); ui_control(8,  804, 150, 168, 146);
+  ui_control(9,  636, 296, 168, 146); ui_control(10, 804, 296, 168, 146);
+  ui_control(11, 636, 442, 168, 146); ui_control(18, 804, 442, 168, 146);
+) : ui_page == 3 ? (
+  ui_control(13, 636, 150, 168, 146); ui_control(14, 804, 150, 168, 146);
+  ui_control(15, 636, 296, 168, 146); ui_control(16, 804, 296, 168, 146);
+  ui_control(17, 636, 442, 168, 146); ui_control(28, 804, 442, 168, 146);
+) : ui_page == 4 ? (
+  ui_control(23, 636, 150, 168, 146); ui_control(24, 804, 150, 168, 146);
+  ui_control(25, 636, 296, 168, 146); ui_control(26, 804, 296, 168, 146);
+  ui_control(27, 636, 442, 168, 146); ui_control(9,  804, 442, 168, 146);
+) : (
+  ui_control(1,  636, 150, 168, 146); ui_control(2,  804, 150, 168, 146);
+  ui_control(3,  636, 296, 168, 146); ui_control(4,  804, 296, 168, 146);
+  ui_control(5,  636, 442, 168, 146); ui_control(6,  804, 442, 168, 146);
+);
+
+// =========================================================================
+// MASTER OUTPUT STRIP (y: 610..662) + STATUS / HINT FOOTER (y: 668..692)
+// =========================================================================
+ui_panel(20, 610, 960, 52, 0.095, 0.104, 0.118);
+ui_meter(36, 620, 540, tr("SALIDA", "OUTPUT"), meterOut);
+ui_col(0.165, 0.184, 0.210, 0.8); ui_line(596, 618, 596, 654);
+ui_fader(12, 616, 620, 348);
+
+ui_col(0.068, 0.075, 0.086, 1); ui_box(20, 668, 960, 24);
+ui_col(0.145, 0.162, 0.185, 0.85); ui_border(20, 668, 960, 24);
+ui_hover > 0 ? ui_ice(0.92) : ui_steel(0.78);
+ui_txt(30, 674, ui_hover > 0 ? hintstr(ui_hover) : tr("NIVAL 6.2  |  Hibrido WAV + 16 motores  |  104 presets  |  Clic en el escenario para tocar", "NIVAL 6.2  |  Hybrid WAV + 16 engines  |  104 presets  |  Click stage to play notes"), 10);
+
+ui_last = ui_down;
+ui_lastR = ui_rd;

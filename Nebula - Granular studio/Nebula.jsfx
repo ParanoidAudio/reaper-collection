@@ -1,0 +1,1056 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:NEBULA - Granular Studio
+// NEBULA v1.1 | Independent stereo granular JSFX for REAPER
+tags: granular ambient delay stereo
+options:maxmem=4000000
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:0<0,1,1>Freeze
+slider2:110<30,240,1>Grain ms
+slider3:180<10,2000,1>Position ms
+slider4:110<0,650,1>Spray ms
+slider5:0<-12,12,1>Pitch st
+slider6:3<0,50,1>Pitch drift cent
+slider7:0<0,100,1>Reverse %
+slider8:65<0,100,1>Spread %
+slider9:100<20,1500,5>High pass Hz
+slider10:8500<500,18000,50>Low pass Hz
+slider11:25<0,100,1>Motion %
+slider12:100<0,150,1>Width %
+slider13:0<0,100,1>Mix %
+slider14:0<-24,6,0.1>Output dB
+
+@init
+ext_noinit=1;ext_tail_size=-1;slider_show(-1,0);preset=-1;undoValid=0;lastDown=0;active=0;meterIn=0;meterOut=0;meterWet=0;native=0;
+function clamp(v,lo,hi) (max(lo,min(hi,v)););
+function wrap(v,n) (v-floor(v/n)*n;);
+function readlin(base,n,pos) local(p,j,f,k) (
+ p=wrap(pos,n); j=floor(p); f=p-j; k=j+1; k>=n?k=0;
+ base[j]+(base[k]-base[j])*f;
+);
+opt_db2ln=log(10)*0.05; opt_ln2_12=log(2)/12; opt_NM=1048575;
+function dbgain(db) (exp(db*opt_db2ln));
+N=1048576;bufL=0;bufR=N;gp=2*N;gl=gp+4;ga=gl+4;gr=ga+4;gv=gr+4;gg=gv+4;opt_gi=gg+4;opt_gstep=opt_gi+4;wr=0;available=0;lastSR=0;mixS=0;outS=1;ready=0;frozen=0;grainS=0;lastPlaying=0;expectedPos=0;
+opt_hann=2100000; opt_hannN=1024; opt_hi=0; loop(opt_hannN+1, opt_hann[opt_hi]=0.5-0.5*cos(2*$pi*opt_hi/opt_hannN); opt_hi+=1;);
+function launch(k,ph) local(len,rate,rev,margin,back,span)(
+ len=max(16,floor(slider2*.001*sr));rate=exp((slider5+(rand(2)-1)*slider6*.01)*opt_ln2_12);rev=rand(100)<slider7;span=ceil(len*rate)+4;
+ back=clamp((slider3+rand(1)*slider4)*.001*sr+span,span+4,N-8);
+ gp[k]=ph;gl[k]=len;gr[k]=rev?-rate:rate;ga[k]=wr-back+(rev?span-4:0);gv[k]=available>=back+4;gg[k]=1-rand(1)*slider11*.006;
+ opt_gi[k]=1/len; opt_gstep[k]=len*gr[k];
+);
+
+pre=3000000;def=pre+168;loMem=def+14;hiMem=loMem+14;stepMem=hiMem+14;ab=stepMem+14;
+pre[0]=0;pre[1]=85;pre[2]=80;pre[3]=35;pre[4]=0;pre[5]=3;pre[6]=0;pre[7]=65;pre[8]=100;pre[9]=8500;pre[10]=25;pre[11]=100;pre[12]=30;pre[13]=0;
+pre[14]=0;pre[15]=120;pre[16]=140;pre[17]=110;pre[18]=0;pre[19]=6;pre[20]=0;pre[21]=45;pre[22]=100;pre[23]=8500;pre[24]=25;pre[25]=100;pre[26]=28;pre[27]=0;
+pre[28]=0;pre[29]=180;pre[30]=350;pre[31]=200;pre[32]=0;pre[33]=3;pre[34]=0;pre[35]=65;pre[36]=100;pre[37]=5500;pre[38]=25;pre[39]=100;pre[40]=45;pre[41]=0;
+pre[42]=0;pre[43]=220;pre[44]=650;pre[45]=300;pre[46]=0;pre[47]=3;pre[48]=30;pre[49]=65;pre[50]=100;pre[51]=3800;pre[52]=25;pre[53]=100;pre[54]=52;pre[55]=0;
+pre[56]=0;pre[57]=180;pre[58]=300;pre[59]=90;pre[60]=0;pre[61]=3;pre[62]=85;pre[63]=65;pre[64]=100;pre[65]=8500;pre[66]=25;pre[67]=100;pre[68]=45;pre[69]=0;
+pre[70]=0;pre[71]=115;pre[72]=180;pre[73]=110;pre[74]=12;pre[75]=3;pre[76]=0;pre[77]=65;pre[78]=100;pre[79]=6800;pre[80]=25;pre[81]=100;pre[82]=32;pre[83]=0;
+pre[84]=0;pre[85]=190;pre[86]=180;pre[87]=110;pre[88]=-12;pre[89]=3;pre[90]=0;pre[91]=65;pre[92]=100;pre[93]=3200;pre[94]=25;pre[95]=100;pre[96]=38;pre[97]=0;
+pre[98]=0;pre[99]=32;pre[100]=180;pre[101]=350;pre[102]=0;pre[103]=40;pre[104]=50;pre[105]=65;pre[106]=100;pre[107]=8500;pre[108]=80;pre[109]=100;pre[110]=50;pre[111]=0;
+pre[112]=0;pre[113]=95;pre[114]=180;pre[115]=150;pre[116]=0;pre[117]=22;pre[118]=0;pre[119]=65;pre[120]=100;pre[121]=4500;pre[122]=25;pre[123]=100;pre[124]=40;pre[125]=0;
+pre[126]=0;pre[127]=240;pre[128]=800;pre[129]=420;pre[130]=0;pre[131]=3;pre[132]=0;pre[133]=95;pre[134]=100;pre[135]=8500;pre[136]=25;pre[137]=125;pre[138]=58;pre[139]=0;
+pre[140]=0;pre[141]=200;pre[142]=240;pre[143]=120;pre[144]=0;pre[145]=3;pre[146]=0;pre[147]=65;pre[148]=100;pre[149]=8500;pre[150]=12;pre[151]=100;pre[152]=75;pre[153]=0;
+pre[154]=0;pre[155]=145;pre[156]=400;pre[157]=280;pre[158]=0;pre[159]=14;pre[160]=25;pre[161]=65;pre[162]=100;pre[163]=8500;pre[164]=25;pre[165]=100;pre[166]=100;pre[167]=-6;
+def[0]=0;loMem[0]=0;hiMem[0]=1;stepMem[0]=1;
+def[1]=110;loMem[1]=30;hiMem[1]=240;stepMem[1]=1;
+def[2]=180;loMem[2]=10;hiMem[2]=2000;stepMem[2]=1;
+def[3]=110;loMem[3]=0;hiMem[3]=650;stepMem[3]=1;
+def[4]=0;loMem[4]=-12;hiMem[4]=12;stepMem[4]=1;
+def[5]=3;loMem[5]=0;hiMem[5]=50;stepMem[5]=1;
+def[6]=0;loMem[6]=0;hiMem[6]=100;stepMem[6]=1;
+def[7]=65;loMem[7]=0;hiMem[7]=100;stepMem[7]=1;
+def[8]=100;loMem[8]=20;hiMem[8]=1500;stepMem[8]=5;
+def[9]=8500;loMem[9]=500;hiMem[9]=18000;stepMem[9]=50;
+def[10]=25;loMem[10]=0;hiMem[10]=100;stepMem[10]=1;
+def[11]=100;loMem[11]=0;hiMem[11]=150;stepMem[11]=1;
+def[12]=0;loMem[12]=0;hiMem[12]=100;stepMem[12]=1;
+def[13]=0;loMem[13]=-24;hiMem[13]=6;stepMem[13]=0.1;
+function snapshot() local(i)(i=0;loop(14,ab[i]=slider(i+1);i+=1;);abPreset=preset;undoValid=1;);
+function swapab() local(i,t)(undoValid?(i=0;loop(14,t=slider(i+1);slider(i+1)=ab[i];ab[i]=t;i+=1;);t=preset;preset=abPreset;abPreset=t;sliderchange(-1);););
+function loadpreset(k) local(i)(snapshot();i=0;loop(14,slider(i+1)=k<0?def[i]:k<12?pre[k*14+i]:ui_extra[(k-12)*14+i];i+=1;);preset=k;sliderchange(-1););
+
+// Separate UI memory for extended presets, A/B compare, and interface state.
+ui_extra=3001000;ui_compare=3001200;ui_rand=3001240;ui_page=0;ui_prev_page=0;ui_man_page=0;ui_lang=0;ui_cv=0;ui_active=0;ui_last=0;ui_lastR=0;
+ui_extra[0]=0;ui_extra[1]=200;ui_extra[2]=900;ui_extra[3]=420;ui_extra[4]=0;ui_extra[5]=16;ui_extra[6]=45;ui_extra[7]=65;ui_extra[8]=100;ui_extra[9]=8500;ui_extra[10]=12;ui_extra[11]=100;ui_extra[12]=65;ui_extra[13]=0;ui_extra[14]=0;ui_extra[15]=65;ui_extra[16]=260;ui_extra[17]=260;ui_extra[18]=-5;ui_extra[19]=3;ui_extra[20]=65;ui_extra[21]=65;ui_extra[22]=100;ui_extra[23]=8500;ui_extra[24]=25;ui_extra[25]=100;ui_extra[26]=44;ui_extra[27]=0;ui_extra[28]=0;ui_extra[29]=230;ui_extra[30]=720;ui_extra[31]=400;ui_extra[32]=7;ui_extra[33]=3;ui_extra[34]=30;ui_extra[35]=95;ui_extra[36]=100;ui_extra[37]=8500;ui_extra[38]=25;ui_extra[39]=145;ui_extra[40]=60;ui_extra[41]=0;ui_extra[42]=0;ui_extra[43]=150;ui_extra[44]=400;ui_extra[45]=240;ui_extra[46]=12;ui_extra[47]=3;ui_extra[48]=12;ui_extra[49]=65;ui_extra[50]=100;ui_extra[51]=6800;ui_extra[52]=25;ui_extra[53]=100;ui_extra[54]=38;ui_extra[55]=0;ui_extra[56]=0;ui_extra[57]=210;ui_extra[58]=400;ui_extra[59]=260;ui_extra[60]=-7;ui_extra[61]=3;ui_extra[62]=0;ui_extra[63]=65;ui_extra[64]=100;ui_extra[65]=4200;ui_extra[66]=25;ui_extra[67]=100;ui_extra[68]=48;ui_extra[69]=0;ui_extra[70]=0;ui_extra[71]=190;ui_extra[72]=1100;ui_extra[73]=150;ui_extra[74]=0;ui_extra[75]=3;ui_extra[76]=15;ui_extra[77]=65;ui_extra[78]=100;ui_extra[79]=3800;ui_extra[80]=12;ui_extra[81]=100;ui_extra[82]=28;ui_extra[83]=0;
+ui_rand[0]=2;ui_rand[1]=3;ui_rand[2]=4;ui_rand[3]=5;ui_rand[4]=7;
+// UI observatory trails & peak-hold state (3002000..3002320, isolated from DSP)
+vis_tr_x=3002000; vis_tr_y=3002064; vis_tr_a=3002128; vis_tr_r=3002192; vis_tr_rev=3002256;
+vis_tr_wr=0; vis_pk_in=0; vis_pk_in_t=0; vis_pk_wet=0; vis_pk_wet_t=0; vis_pk_out=0; vis_pk_out_t=0;
+memset(vis_tr_x,0,320);
+
+@serialize
+file_var(0,preset);file_var(0,undoValid);file_var(0,abPreset);file_mem(0,ab,14);file_var(0,ui_lang);
+
+@block
+sr=max(8000,srate);lastSR!=sr?(memset(bufL,0,2*N+32);wr=0;available=0;ready=0;frozen=0;grainS=0;hpL=hpR=lpL=lpR=0;lastSR=sr;);
+playing=(play_state&1)!=0;
+slider1<.5&&playing&&(!lastPlaying||abs(play_position-expectedPos)>.15)?(available=0;ready=0;wr=0;grainS=0;hpL=hpR=lpL=lpR=0;);
+lastPlaying=playing;expectedPos=play_position+samplesblock/sr;
+need=min(N-8,ceil((slider3+slider4)*.001*sr+slider2*.001*sr*2.06)+16);
+frozen=slider1>=.5&&available>=need;
+hpa=1-exp(-2*$pi*min(slider9,sr*.4)/sr);lpa=1-exp(-2*$pi*min(slider10,sr*.45)/sr);gainSlew=1-exp(-1/(sr*.012));
+meterA=1-exp(-1/(sr*.22)); opt_mDec=1-meterA;
+opt_sp=slider8*.007; opt_pL0=1+opt_sp; opt_pR0=1-opt_sp; opt_pL1=1-opt_sp; opt_pR1=1+opt_sp;
+opt_widthS=slider12*.01; opt_mixT=slider13*.01; opt_outT=exp(slider14*opt_db2ln);
+
+@sample
+inL=spl0;inR=spl1;
+!frozen?(bufL[wr]=inL;bufR[wr]=inR;wr=(wr+1)&opt_NM;available=min(N-1,available+1););
+!ready&&available>=need?(k=0;loop(4,launch(k,k*.25);k+=1;);ready=1;);
+sumL=sumR=weight=0;k=0;
+ready?(loop(4,
+ opt_gp=gp[k]; opt_gp>=1?(launch(k,0); opt_gp=gp[k];);
+ opt_hp=opt_gp*opt_hannN; opt_hidx=floor(opt_hp);
+ win=opt_hann[opt_hidx]+(opt_hann[opt_hidx+1]-opt_hann[opt_hidx])*(opt_hp-opt_hidx);
+ gv[k]?(
+  pos=ga[k]+opt_gp*opt_gstep[k];
+  opt_pr=pos; opt_pr<0?opt_pr+=N; opt_pr<0?opt_pr+=N;
+  opt_j=floor(opt_pr); opt_fr=opt_pr-opt_j; opt_i0=opt_j&opt_NM; opt_i1=(opt_i0+1)&opt_NM;
+  opt_sL=bufL[opt_i0]+(bufL[opt_i1]-bufL[opt_i0])*opt_fr;
+  opt_sR=bufR[opt_i0]+(bufR[opt_i1]-bufR[opt_i0])*opt_fr;
+  opt_wg=win*gg[k];
+  (k&1) ? (sumL+=opt_sL*opt_wg*opt_pL1; sumR+=opt_sR*opt_wg*opt_pR1;)
+        : (sumL+=opt_sL*opt_wg*opt_pL0; sumR+=opt_sR*opt_wg*opt_pR0;);
+  weight+=win;
+ );
+ gp[k]=opt_gp+opt_gi[k];k+=1;
+););
+weight>.05?(opt_invW=1/max(.5,weight);aL=sumL*opt_invW;aR=sumR*opt_invW;):(aL=inL;aR=inR;);
+hpL+=(aL-hpL)*hpa;hpR+=(aR-hpR)*hpa;lpL+=(aL-hpL-lpL)*lpa;lpR+=(aR-hpR-lpR)*lpa;
+mid=(lpL+lpR)*.5;side=(lpL-lpR)*.5*opt_widthS;grainS+=((ready&&weight>.05?1:0)-grainS)*gainSlew;wetL=inL*(1-grainS)+(mid+side)*grainS;wetR=inR*(1-grainS)+(mid-side)*grainS;
+mixS+=(opt_mixT-mixS)*gainSlew;outS+=(opt_outT-outS)*gainSlew;
+spl0=((1-mixS)*inL+mixS*wetL)*outS;spl1=((1-mixS)*inR+mixS*wetR)*outS;
+meterIn=max(max(abs(inL),abs(inR)),meterIn*opt_mDec);meterWet=max(max(abs(wetL),abs(wetR)),meterWet*opt_mDec);meterOut=max(max(abs(spl0),abs(spl1)),meterOut*opt_mDec);
+
+@gfx 1000 700
+function tr(es, en) ( ui_lang ? en : es; );
+
+function pname(k) (
+  k==1 ? tr("Congelar","Freeze") :
+  k==2 ? tr("Grano","Grain") :
+  k==3 ? tr("Posicion","Position") :
+  k==4 ? tr("Dispersion","Spray") :
+  k==5 ? tr("Tono","Pitch") :
+  k==6 ? tr("Deriva","Drift") :
+  k==7 ? tr("Reversa","Reverse") :
+  k==8 ? tr("Apertura","Spread") :
+  k==9 ? tr("Pasa Altos","High Pass") :
+  k==10? tr("Pasa Bajos","Low Pass") :
+  k==11? tr("Movimiento","Motion") :
+  k==12? tr("Anchura","Width") :
+  k==13? tr("Mezcla","Mix") :
+  k==14? tr("Salida","Output") : "";
+);
+function unit(k) (
+  k==1?"":k==2?"ms":k==3?"ms":k==4?"ms":k==5?"st":k==6?"ct":k==7?"%":k==8?"%":
+  k==9?"Hz":k==10?"Hz":k==11?"%":k==12?"%":k==13?"%":k==14?"dB":"";
+);
+function hintstr(k) (
+  k==1 ? tr("Congelar: 0 captura continua; 1 congela el anillo circular al reunir audio suficiente.","Freeze: 0 captures continuously; 1 freezes the circular ring once enough audio is captured.") :
+  k==2 ? tr("Grano: duracion de cada ventana Hann (30-240 ms).","Grain: duration of each Hann-windowed grain (30-240 ms).") :
+  k==3 ? tr("Posicion: distancia hacia el pasado sobre el anillo de historial (10-2000 ms).","Position: lookback distance into the circular history ring (10-2000 ms).") :
+  k==4 ? tr("Dispersion: amplitud aleatoria del sector donde nacen los granos (0-650 ms).","Spray: random scatter arc width where new grains are harvested (0-650 ms).") :
+  k==5 ? tr("Tono: transposicion granular de la nube (-12 a +12 semitonos).","Pitch: granular pitch transposition of the cloud (-12 to +12 semitones).") :
+  k==6 ? tr("Deriva: desafinacion organica aleatoria por grano (0-50 cents).","Drift: random per-grain micro-detune in cents (0-50 cents).") :
+  k==7 ? tr("Reversa: probabilidad de granos en reversa (se iluminan en violeta en el anillo).","Reverse: probability of backward grains (highlighted in violet on the ring).") :
+  k==8 ? tr("Apertura: separacion estereo alterna L/R entre las 4 orbitas de grano.","Spread: alternating L/R stereo panning across the 4 grain orbits.") :
+  k==9 ? tr("Pasa Altos: filtro de 1 polo sobre la nube procesada (20-1500 Hz).","High Pass: 1-pole high-pass filter on the wet granular cloud (20-1500 Hz).") :
+  k==10? tr("Pasa Bajos: filtro de 1 polo sobre la nube procesada (500-18000 Hz).","Low Pass: 1-pole low-pass filter on the wet granular cloud (500-18000 Hz).") :
+  k==11? tr("Movimiento: modulacion aleatoria de amplitud entre granos para textura viva.","Motion: random per-grain amplitude variation for organic movement.") :
+  k==12? tr("Anchura: imagen estereo Mid/Side del efecto (0% mono a 150% amplio).","Width: Mid/Side stereo width of the wet signal (0% mono to 150% wide).") :
+  k==13? tr("Mezcla: balance seco/efecto. Usa 100% en pista auxiliar (Aux/Send).","Mix: dry/wet blend. Set to 100% when using NEBULA on an Aux/Send track.") :
+  k==14? tr("Salida: ajuste final de nivel (-24 a +6 dB). Vigila el medidor OUT.","Output: final trim gain (-24 to +6 dB). Watch the OUT peak meter.") :
+  k==101? tr("Observatorio Orbital: clic en el nucleo para CONGELAR; arrastra el anillo para ajustar Posicion y Dispersion.","Orbital Observatory: click the center core to FREEZE; drag the ring to scrub Position & Spray.") :
+  k==102? tr("Curva de filtro: arrastra el punto izquierdo (HP) o derecho (LP); clic derecho resetea.","Filter curve: drag the left handle (HP) or right handle (LP); right-click resets.") :
+  tr("Arrastra diales (Ctrl = fino, clic derecho = reset)  |  Todos los controles visibles en una sola vista.","Drag dials (Ctrl = fine, right-click = reset)  |  All controls visible in one clean view.");
+);
+function ptitle(k) (
+  k==0?"Soft Granular":k==1?"Vocal Halo":k==2?"Velvet Cloud":k==3?"Liminal Memory":
+  k==4?"Reverse Bloom":k==5?"Octave Mist":k==6?"Sub Ocean":k==7?"Broken Glass":
+  k==8?"Tape Particles":k==9?"Cathedral Dust":k==10?"Freeze Ready":k==11?"Aux Starfield":
+  k==12?"Frozen Dust":k==13?"Ghost Grains":k==14?"Infinite Bloom":k==15?"Starlight Shimmer":
+  k==16?"Velvet Subcloud":k==17?"Quiet Memory":tr("Personalizado","Custom");
+);
+function ui_value(k) local(v) (
+  v = slider(k);
+  k == 1 ? (v >= 0.5 ? tr("CONGELADO","FROZEN") : tr("EN VIVO","LIVE")) :
+  (k == 9 || k == 10) && v >= 1000 ? (sprintf(#ui_val, "%.1fk", v * 0.001); #ui_val;) :
+  stepMem[k - 1] < 1 ? (sprintf(#ui_val, "%.1f %s", v, unit(k)); #ui_val;) :
+                       (sprintf(#ui_val, "%.0f %s", v, unit(k)); #ui_val;);
+);
+
+// --- Original NEBULA Signature Cosmic Indigo & Periwinkle Palette ---
+function ui_col(r, g, b, a) ( gfx_set(r, g, b, a); );
+function ui_ac(a)    ( gfx_set(0.64, 0.65, 0.97, a); ); // Exact original NEBULA periwinkle-indigo
+function ui_rev(a)   ( gfx_set(0.84, 0.55, 0.97, a); ); // Harmonious cosmic orchid (Reverse / LP / Pitch-)
+function ui_ice(a)   ( gfx_set(0.48, 0.86, 0.99, a); ); // Starlight glacier cyan (Freeze active)
+function ui_prl(a)   ( gfx_set(0.88, 0.90, 0.96, a); ); // Cool starlight white
+function ui_mut(a)   ( gfx_set(0.58, 0.63, 0.74, a); ); // Original NEBULA slate-blue label
+
+// --- Scaled Drawing Primitives ---
+function ui_box(x, y, w, h) ( gfx_rect(ui_ox + x * ui_s, ui_oy + y * ui_s, max(1, w * ui_s), max(1, h * ui_s)); );
+function ui_line(x, y, x2, y2) ( gfx_line(ui_ox + x * ui_s, ui_oy + y * ui_s, ui_ox + x2 * ui_s, ui_oy + y2 * ui_s, 1); );
+function ui_dot(x, y, r, f) ( gfx_circle(ui_ox + x * ui_s, ui_oy + y * ui_s, max(0.6, r * ui_s), f, 1); );
+function ui_tri(x1, y1, x2, y2, x3, y3) (
+  gfx_triangle(ui_ox + x1 * ui_s, ui_oy + y1 * ui_s, ui_ox + x2 * ui_s, ui_oy + y2 * ui_s, ui_ox + x3 * ui_s, ui_oy + y3 * ui_s);
+);
+function ui_border(x, y, w, h) (
+  ui_line(x, y, x + w, y);
+  ui_line(x + w, y, x + w, y + h);
+  ui_line(x + w, y + h, x, y + h);
+  ui_line(x, y + h, x, y);
+);
+function ui_panel(x, y, w, h, r, g, b) (
+  ui_col(r, g, b, 1); ui_box(x, y, w, h);
+  ui_col(r + 0.065, g + 0.075, b + 0.115, 0.65); ui_line(x + 1, y + 1, x + w - 1, y + 1);
+  ui_col(0.21, 0.24, 0.34, 0.95); ui_border(x, y, w, h);
+);
+function ui_well(x, y, w, h) (
+  ui_col(0.066, 0.084, 0.124, 1); ui_box(x, y, w, h);
+  ui_col(0.042, 0.054, 0.084, 0.9); ui_line(x + 1, y + 1, x + w - 1, y + 1);
+  ui_col(0.20, 0.235, 0.33, 0.88); ui_border(x, y, w, h);
+);
+function ui_txt(x, y, str, sz) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_x = ui_ox + x * ui_s; gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_txt_b(x, y, str, sz) (
+  gfx_setfont(2, "Arial", max(7, floor(sz * ui_s)), 'b');
+  gfx_x = ui_ox + x * ui_s; gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_center(x, y, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw * 0.5;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_center_mid(cx, cy, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + cx * ui_s - tw * 0.5;
+  gfx_y = ui_oy + cy * ui_s - th * 0.5;
+  gfx_drawstr(str);
+);
+function ui_center_b(x, y, str, sz) local(tw, th) (
+  gfx_setfont(2, "Arial", max(7, floor(sz * ui_s)), 'b');
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw * 0.5;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_right(x, y, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_hit(x, y, w, h) ( ui_mx >= x && ui_mx < x + w && ui_my >= y && ui_my < y + h; );
+
+// Signature NEBULA Indigo-Slate Buttons & Segments
+function ui_btn(x, y, w, h, str, sel, sz) local(over, bsz) (
+  over = ui_hit(x, y, w, h);
+  ui_col(0.13 + over * 0.04, 0.15 + over * 0.04, 0.20 + over * 0.05, 1);
+  ui_box(x, y, w, h);
+  sel ? (
+    ui_ac(0.24); ui_box(x, y, w, h);
+    ui_ac(0.78); ui_border(x, y, w, h);
+    ui_ac(1.0);  ui_box(x + 1, y + h - 2, w - 2, 2);
+  ) : (
+    ui_col(0.22 + over * 0.08, 0.25 + over * 0.08, 0.35 + over * 0.10, 0.9); ui_border(x, y, w, h);
+  );
+  sel ? ui_prl(1) : ui_ac(0.86 + over * 0.14);
+  bsz = sz > 0 ? sz : 11;
+  ui_center_mid(x + w * 0.5, y + h * 0.5, str, bsz);
+  ui_click && over;
+);
+function ui_seg(x, y, w, h, str, sel, sz) local(over, bsz) (
+  over = ui_hit(x, y, w, h);
+  ui_col(0.10 + over * 0.035, 0.12 + over * 0.035, 0.168 + over * 0.045, 1);
+  ui_box(x, y, w, h);
+  sel ? (
+    ui_ac(0.25); ui_box(x, y, w, h);
+    ui_ac(1.0);  ui_box(x, y + h - 2, w, 2);
+  );
+  ui_col(0.21, 0.24, 0.34, 0.9); ui_border(x, y, w, h);
+  sel ? ui_prl(1) : ui_ac(0.68 + over * 0.24);
+  bsz = sz > 0 ? sz : 10;
+  ui_center_mid(x + w * 0.5, y + h * 0.5, str, bsz);
+  ui_click && over;
+);
+
+// Parameter Automation Helpers
+function ui_change(k, v) local(lo, hi, st, q) (
+  lo = loMem[k - 1]; hi = hiMem[k - 1]; st = stepMem[k - 1];
+  q = clamp(lo + floor((v - lo) / st + 0.5) * st, lo, hi);
+  abs(q - slider(k)) > 0.00000001 ? (
+    slider(k) = q;
+    sliderchange(2^(k - 1));
+    slider_automate(2^(k - 1));
+    preset = -1;
+  );
+);
+function ui_end(k) ( slider_automate(2^(k - 1), 1); );
+function ui_once(k, v) ( snapshot(); ui_change(k, v); ui_end(k); );
+function ui_adjust(k, x, y, w, h) local(over, v, lo, hi) (
+  over = ui_hit(x, y, w, h);
+  lo = loMem[k - 1]; hi = hiMem[k - 1]; v = slider(k);
+  over ? ui_hover = k;
+  ui_click && over ? (snapshot(); ui_active = k; ui_y0 = ui_my; ui_v0 = v;);
+  ui_down && ui_active == k ? ui_change(k, ui_v0 + (ui_y0 - ui_my) * (hi - lo) / ((mouse_cap & 4) ? 850 : 170));
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+  over && mouse_wheel != 0 ? (
+    ui_once(k, v + (mouse_wheel > 0 ? 1 : -1) * stepMem[k - 1] * ((mouse_cap & 4) ? 1 : max(1, floor((hi - lo) / stepMem[k - 1] / 80))));
+    mouse_wheel = 0;
+  );
+);
+
+// Signature NEBULA Indigo Dial (accent_mode: 0 = original periwinkle, 1 = cosmic orchid, 2 = bipolar center)
+function ui_dial(k, x, y, w, h, accent_mode) local(v, z, theta, j, segs, a0, a1, cx, cy, r, ra, over, act, z0, z1, s_i, e_i) (
+  over = ui_hit(x, y, w, h);
+  act = (ui_active == k);
+  v = slider(k);
+  z = clamp((v - loMem[k - 1]) / (hiMem[k - 1] - loMem[k - 1]), 0, 1);
+  cx = x + w * 0.5; cy = y + 57; r = 21; ra = 27.5;
+
+  (over || act) ? (ui_ac(0.11); ui_box(x + 1, y + 1, w - 2, h - 2););
+
+  (over || act) ? ui_prl(1) : ui_col(0.79, 0.81, 0.88, 1);
+  ui_center(cx, y + 7, pname(k), 11);
+
+  // End & noon calibration ticks
+  ui_col(0.28, 0.32, 0.44, 0.85);
+  ui_line(cx + sin(-2.356) * (ra + 2.5), cy - cos(-2.356) * (ra + 2.5), cx + sin(-2.356) * (ra + 5), cy - cos(-2.356) * (ra + 5));
+  ui_line(cx, cy - (ra + 2.5), cx, cy - (ra + 5));
+  ui_line(cx + sin(2.356) * (ra + 2.5), cy - cos(2.356) * (ra + 2.5), cx + sin(2.356) * (ra + 5), cy - cos(2.356) * (ra + 5));
+
+  // Track ring (original NEBULA slate-blue)
+  segs = 32;
+  ui_col(0.20, 0.235, 0.32, 1);
+  j = 0;
+  loop(segs,
+    a0 = -2.356 + j * 4.712 / segs;
+    a1 = -2.356 + (j + 1) * 4.712 / segs;
+    ui_line(cx + sin(a0) * ra, cy - cos(a0) * ra, cx + sin(a1) * ra, cy - cos(a1) * ra);
+    ui_line(cx + sin(a0) * (ra + 0.9), cy - cos(a0) * (ra + 0.9), cx + sin(a1) * (ra + 0.9), cy - cos(a1) * (ra + 0.9));
+    j += 1;
+  );
+
+  // Active arc (supports bipolar center for Pitch)
+  accent_mode == 2 ? (
+    z0 = min(0.5, z); z1 = max(0.5, z);
+    z >= 0.5 ? ui_ac(0.98) : ui_rev(0.95);
+  ) : (
+    z0 = 0; z1 = z;
+    accent_mode == 1 ? ui_rev(0.95) : ui_ac(0.96);
+  );
+  (z1 - z0) > 0.005 ? (
+    s_i = floor(z0 * segs);
+    e_i = max(s_i + 1, ceil(z1 * segs));
+    j = s_i;
+    loop(e_i - s_i,
+      a0 = -2.356 + max(z0, j / segs) * 4.712;
+      a1 = -2.356 + min(z1, (j + 1) / segs) * 4.712;
+      ui_line(cx + sin(a0) * ra, cy - cos(a0) * ra, cx + sin(a1) * ra, cy - cos(a1) * ra);
+      ui_line(cx + sin(a0) * (ra + 0.9), cy - cos(a0) * (ra + 0.9), cx + sin(a1) * (ra + 0.9), cy - cos(a1) * (ra + 0.9));
+      j += 1;
+    );
+  );
+
+  // Deep midnight-indigo dial cap (faithful to original .075,.09,.12 + .24,.27,.32 rim)
+  ui_col(0.032, 0.040, 0.064, 0.65); ui_dot(cx, cy + 2, r + 0.5, 1);
+  ui_col(0.085, 0.102, 0.148, 1);    ui_dot(cx, cy, r, 1);
+  ui_col(0.068, 0.084, 0.124, 1);    ui_dot(cx, cy, r - 3.5, 1);
+  ui_col(0.25 + (over || act) * 0.11, 0.28 + (over || act) * 0.11, 0.40 + (over || act) * 0.14, 1);
+  ui_dot(cx, cy, r, 0);
+
+  // Pointer needle + glowing tip dot
+  theta = -2.356 + z * 4.712;
+  accent_mode == 1 ? ui_rev(1) : ui_ac(1);
+  ui_line(cx + sin(theta) * 7, cy - cos(theta) * 7, cx + sin(theta) * (r - 3.5), cy - cos(theta) * (r - 3.5));
+  ui_dot(cx + sin(theta) * (r - 3.5), cy - cos(theta) * (r - 3.5), 1.6, 1);
+
+  accent_mode == 1 ? ui_rev(act ? 1 : 0.92) : ui_ac(act ? 1 : 0.96);
+  ui_center(cx, y + 95, ui_value(k), 11);
+  ui_adjust(k, x, y, w, h);
+);
+
+// Illuminated Glacier-Cyan Freeze Switch Cell (slot 12 in right deck, synced with Observatory core)
+function ui_freeze_cell(x, y, w, h) local(over, on, cx, cy, r) (
+  over = ui_hit(x, y, w, h);
+  over ? ui_hover = 1;
+  on = slider1 >= 0.5;
+  cx = x + w * 0.5; cy = y + 57; r = 24;
+
+  over ? (ui_ac(0.11); ui_box(x + 1, y + 1, w - 2, h - 2););
+  over ? ui_prl(1) : ui_col(0.79, 0.81, 0.88, 1);
+  ui_center(cx, y + 7, pname(1), 11);
+
+  on ? (
+    ui_ice(frozen ? 0.24 : 0.13); ui_dot(cx, cy, r + 5, 1);
+    ui_ice(frozen ? 0.98 : 0.68); ui_dot(cx, cy, r + 2, 0);
+  ) : (
+    ui_col(0.22, 0.25, 0.36, 0.9); ui_dot(cx, cy, r + 2, 0);
+  );
+
+  on ? ui_col(0.095, 0.195, 0.265, 1) : ui_col(0.088, 0.106, 0.155, 1);
+  ui_dot(cx, cy, r, 1);
+  on ? ui_ice(0.92) : ui_col(0.26 + over * 0.10, 0.29 + over * 0.10, 0.42 + over * 0.12, 1);
+  ui_dot(cx, cy, r, 0);
+
+  // Geometric frost crystal glyph
+  on ? ui_ice(1) : ui_ac(0.75);
+  ui_line(cx, cy - 8, cx, cy + 8);
+  ui_line(cx - 7, cy - 4, cx + 7, cy + 4);
+  ui_line(cx + 7, cy - 4, cx - 7, cy + 4);
+  on ? ui_prl(1) : ui_col(0.088, 0.106, 0.155, 1);
+  ui_dot(cx, cy, 3, 1);
+
+  on ? ui_ice(1) : ui_ac(0.95);
+  ui_center(cx, y + 95, frozen ? tr("CONGELADO","FROZEN") : on ? tr("ARMADO","ARMED") : tr("EN VIVO","LIVE"), 10);
+
+  ui_click && over ? ui_once(1, on ? 0 : 1);
+  ui_rclick && over ? ui_once(1, 0);
+);
+
+// Meter with peak-hold hairline
+function ui_meter_ph(x, y, w, label, v, mode) local(db, t, pk, p_db, p_t, tk) (
+  mode == 0 ? (
+    v >= vis_pk_in ? (vis_pk_in = v; vis_pk_in_t = 40;) : (vis_pk_in_t > 0 ? vis_pk_in_t -= 1 : vis_pk_in *= 0.94;);
+    pk = vis_pk_in;
+  ) : mode == 1 ? (
+    v >= vis_pk_wet ? (vis_pk_wet = v; vis_pk_wet_t = 40;) : (vis_pk_wet_t > 0 ? vis_pk_wet_t -= 1 : vis_pk_wet *= 0.94;);
+    pk = vis_pk_wet;
+  ) : (
+    v >= vis_pk_out ? (vis_pk_out = v; vis_pk_out_t = 40;) : (vis_pk_out_t > 0 ? vis_pk_out_t -= 1 : vis_pk_out *= 0.94;);
+    pk = vis_pk_out;
+  );
+
+  db = 20 * log(max(0.000000001, v)) / log(10);
+  t = clamp((db + 60) / 60, 0, 1);
+  p_db = 20 * log(max(0.000000001, pk)) / log(10);
+  p_t = clamp((p_db + 60) / 60, 0, 1);
+
+  ui_mut(1); ui_txt(x, y, label, 10);
+  db > -0.2 ? ui_col(1.0, 0.34, 0.28, 1) : ui_ac(0.96);
+  sprintf(#ui_m, "%.1f dB", db); ui_right(x + w, y, #ui_m, 10);
+
+  ui_well(x, y + 16, w, 9);
+  ui_col(0.24, 0.28, 0.39, 0.85);
+  tk = x + w * 0.25; ui_line(tk, y + 27, tk, y + 30);
+  tk = x + w * 0.50; ui_line(tk, y + 27, tk, y + 30);
+  tk = x + w * 0.75; ui_line(tk, y + 27, tk, y + 30);
+  tk = x + w * 0.90; ui_line(tk, y + 27, tk, y + 30);
+
+  t > 0.002 ? (
+    db > -0.2 ? ui_col(1.0, 0.32, 0.24, 0.95) : (mode == 1 ? ui_rev(0.90) : ui_ac(0.95));
+    ui_box(x + 1, y + 17, max(1, (w - 2) * t), 7);
+  );
+  p_t > 0.01 ? (
+    p_db > -0.2 ? ui_col(1.0, 0.44, 0.36, 1) : ui_prl(0.9);
+    ui_box(x + 1 + (w - 3) * p_t, y + 17, 1.5, 7);
+  );
+);
+
+// Horizontal Indigo-Accented Fader (Mix / Output)
+function ui_fader(k, x, y, w, is_out) local(v, z, over, tx, zx) (
+  v = slider(k);
+  z = clamp((v - loMem[k - 1]) / (hiMem[k - 1] - loMem[k - 1]), 0, 1);
+  over = ui_hit(x - 6, y - 2, w + 12, 36);
+  over ? ui_hover = k;
+
+  ui_col(0.76, 0.80, 0.88, 1); ui_txt(x, y, pname(k), 10);
+  ui_ac(1); ui_right(x + w, y, ui_value(k), 10);
+
+  ui_well(x, y + 17, w, 6);
+  is_out ? (
+    zx = x + w * (24 / 30);
+    ui_col(0.32, 0.36, 0.50, 0.9); ui_line(zx, y + 13, zx, y + 27);
+  );
+
+  is_out ? ui_ac(0.85) : ui_rev(0.85);
+  ui_box(x + 1, y + 18, max(1, (w - 2) * z), 4);
+
+  tx = x + z * w;
+  ui_col(0.032, 0.042, 0.068, 0.70); ui_box(tx - 5.5, y + 12.5, 12, 17);
+  ui_col(0.15 + over * 0.045, 0.175 + over * 0.045, 0.245 + over * 0.055, 1); ui_box(tx - 5.5, y + 11.5, 11, 16);
+  ui_ac(0.65 + over * 0.30); ui_border(tx - 5.5, y + 11.5, 11, 16);
+  ui_prl(0.95); ui_line(tx, y + 14.5, tx, y + 24.5);
+
+  ui_click && over ? (snapshot(); ui_active = k;);
+  ui_down && ui_active == k ? ui_change(k, loMem[k - 1] + clamp((ui_mx - x) / w, 0, 1) * (hiMem[k - 1] - loMem[k - 1]));
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+);
+
+// Compare / Randomize
+function ui_store() local(i) ( i = 0; loop(14, ui_compare[i] = slider(i + 1); i += 1;); ui_cp = preset; ui_cv = 1; );
+function ui_swap() local(i, t) (
+  ui_cv ? (
+    snapshot();
+    i = 0; loop(14, t = slider(i + 1); slider(i + 1) = ui_compare[i]; ui_compare[i] = t; i += 1;);
+    t = preset; preset = ui_cp; ui_cp = t;
+    sliderchange(-1);
+  ) : ui_store();
+);
+function ui_random() local(i, k, lo, hi, v) (
+  snapshot();
+  i = 0;
+  loop(5,
+    k = ui_rand[i]; lo = loMem[k - 1]; hi = hiMem[k - 1];
+    v = clamp(slider(k) + (rand(1) - 0.5) * 0.18 * (hi - lo), lo, hi);
+    ui_change(k, v); ui_end(k);
+    i += 1;
+  );
+  sliderchange(-1);
+);
+
+// =========================================================================
+// CENTERPIECE: ORBITAL GRAIN OBSERVATORY (Real Circular Buffer + 4 Grains)
+// Viewport: x=30..546 (w=516), y=104..468 (h=364)
+// =========================================================================
+function draw_observatory(vx, vy, vw, vh) local(
+  cx, cy, r_ring, r_core, ring_ms, sr_eff, j, ang, a0, a1,
+  age_smp, idx, idx1, idx2, pL, pR, r_in, r_out,
+  pos_a, spr_a, segs, fill_frac, fill_segs,
+  ph, age_ms, win, g_ang, g_rad, gx, gy, g_rev, g_span_a, g_a2,
+  mdx, mdy, md, over_core, over_ring, tr_i, ta
+) (
+  ui_well(vx, vy, vw, vh);
+  cx = vx + vw * 0.5;
+  cy = vy + vh * 0.5;
+  r_ring = 128;
+  r_core = 44;
+  ring_ms = 3000;
+  sr_eff = max(8000, sr);
+
+  // Soft cosmic indigo nebula glow behind orbital field
+  frozen ? ui_ice(0.05) : ui_ac(0.065);
+  ui_dot(cx, cy, r_ring + 38, 1);
+
+  // Corner observatory framing brackets
+  ui_ac(0.32);
+  ui_line(vx + 12, vy + 12, vx + 26, vy + 12); ui_line(vx + 12, vy + 12, vx + 12, vy + 26);
+  ui_line(vx + vw - 12, vy + 12, vx + vw - 26, vy + 12); ui_line(vx + vw - 12, vy + 12, vx + vw - 12, vy + 26);
+  ui_line(vx + 12, vy + vh - 12, vx + 26, vy + vh - 12); ui_line(vx + 12, vy + vh - 12, vx + 12, vy + vh - 26);
+  ui_line(vx + vw - 12, vy + vh - 12, vx + vw - 26, vy + vh - 12); ui_line(vx + vw - 12, vy + vh - 12, vx + vw - 12, vy + vh - 26);
+
+  // Concentric orbital guides
+  ui_col(0.082, 0.102, 0.156, 1); ui_dot(cx, cy, r_ring + 26, 1);
+  ui_col(0.20, 0.24, 0.36, 0.72); ui_dot(cx, cy, r_ring + 26, 0);
+  ui_col(0.23, 0.27, 0.41, 0.80); ui_dot(cx, cy, r_ring, 0);
+  ui_col(0.18, 0.22, 0.33, 0.62); ui_dot(cx, cy, r_ring - 26, 0);
+  ui_col(0.16, 0.19, 0.29, 0.50); ui_dot(cx, cy, 74, 0);
+
+  // Cross-axis hairs
+  ui_col(0.20, 0.24, 0.36, 0.42);
+  ui_line(cx - (r_ring + 30), cy, cx - r_core - 6, cy);
+  ui_line(cx + r_core + 6, cy, cx + (r_ring + 30), cy);
+  ui_line(cx, cy - (r_ring + 30), cx, cy - r_core - 6);
+  ui_line(cx, cy + r_core + 6, cx, cy + (r_ring + 30));
+
+  // 48 fine bezel graduations
+  j = 0;
+  loop(48,
+    ang = j * (2 * $pi / 48);
+    r_in = (j % 12 == 0) ? (r_ring + 18) : (j % 4 == 0) ? (r_ring + 21) : (r_ring + 23);
+    ui_ac((j % 12 == 0) ? 0.62 : 0.26);
+    ui_line(cx + sin(ang) * r_in, cy - cos(ang) * r_in, cx + sin(ang) * (r_ring + 26), cy - cos(ang) * (r_ring + 26));
+    j += 1;
+  );
+
+  // Time landmarks around the 3.0s loop
+  ui_mut(0.85);
+  ui_center(cx, cy - r_ring - 40, "0s", 9);
+  ui_txt(cx + r_ring + 32, cy - 5, "0.75s", 9);
+  ui_center(cx, cy + r_ring + 30, "1.5s", 9);
+  ui_right(cx - r_ring - 32, cy - 5, "2.25s", 9);
+
+  // Harvest Sector (Position = slider3, Spray = slider4) painted as radial wedge
+  pos_a = clamp(slider3 / ring_ms, 0, 1) * 2 * $pi;
+  spr_a = clamp((slider3 + slider4) / ring_ms, 0, 1) * 2 * $pi;
+  segs = max(4, floor((spr_a - pos_a) * 18) + 2);
+  j = 0;
+  loop(segs,
+    a0 = pos_a + j * (spr_a - pos_a) / segs;
+    a1 = pos_a + (j + 1) * (spr_a - pos_a) / segs;
+    frozen ? ui_ice(0.14) : ui_ac(0.15);
+    ui_tri(cx + sin(a0) * (r_ring - 26), cy - cos(a0) * (r_ring - 26),
+           cx + sin(a0) * (r_ring + 24), cy - cos(a0) * (r_ring + 24),
+           cx + sin(a1) * (r_ring + 24), cy - cos(a1) * (r_ring + 24));
+    ui_tri(cx + sin(a0) * (r_ring - 26), cy - cos(a0) * (r_ring - 26),
+           cx + sin(a1) * (r_ring + 24), cy - cos(a1) * (r_ring + 24),
+           cx + sin(a1) * (r_ring - 26), cy - cos(a1) * (r_ring - 26));
+    frozen ? ui_ice(0.62) : ui_ac(0.62);
+    ui_line(cx + sin(a0) * (r_ring + 24), cy - cos(a0) * (r_ring + 24),
+            cx + sin(a1) * (r_ring + 24), cy - cos(a1) * (r_ring + 24));
+    j += 1;
+  );
+  // Position anchor spoke
+  frozen ? ui_ice(0.92) : ui_ac(0.92);
+  ui_line(cx + sin(pos_a) * (r_ring - 28), cy - cos(pos_a) * (r_ring - 28),
+          cx + sin(pos_a) * (r_ring + 26), cy - cos(pos_a) * (r_ring + 26));
+  slider4 > 2 ? (
+    frozen ? ui_ice(0.50) : ui_ac(0.50);
+    ui_line(cx + sin(spr_a) * (r_ring - 26), cy - cos(spr_a) * (r_ring - 26),
+            cx + sin(spr_a) * (r_ring + 24), cy - cos(spr_a) * (r_ring + 24));
+  );
+
+  // Real-time Stereo Waveform Etched onto the Circular History Ring (120 slices from bufL/bufR)
+  j = 0;
+  loop(120,
+    ang = (j / 120) * 2 * $pi;
+    age_smp = (j / 120) * (ring_ms * 0.001 * sr_eff);
+    age_smp < available ? (
+      idx  = floor(wrap(wr - age_smp, N));
+      idx1 = floor(wrap(wr - age_smp - 12, N));
+      idx2 = floor(wrap(wr - age_smp + 12, N));
+      pL = clamp(max(abs(bufL[idx]), max(abs(bufL[idx1]), abs(bufL[idx2]))) * 2.2, 0, 1);
+      pR = clamp(max(abs(bufR[idx]), max(abs(bufR[idx1]), abs(bufR[idx2]))) * 2.2, 0, 1);
+      r_out = r_ring + 1.5 + pL * 21;
+      r_in  = r_ring - 1.5 - pR * 21;
+      (ang >= pos_a && ang <= spr_a + 0.04) ? (
+        frozen ? ui_ice(0.50 + (pL + pR) * 0.25) : ui_ac(0.54 + (pL + pR) * 0.28);
+      ) : (
+        ui_col(0.36 + pL * 0.24, 0.40 + pL * 0.24, 0.62 + pL * 0.28, 0.36 + (pL + pR) * 0.28);
+      );
+      ui_line(cx + sin(ang) * r_in, cy - cos(ang) * r_in, cx + sin(ang) * r_out, cy - cos(ang) * r_out);
+    );
+    j += 1;
+  );
+
+  // Buffer readiness arc around core
+  fill_frac = clamp(available / max(1, need), 0, 1);
+  fill_segs = max(1, floor(fill_frac * 40));
+  j = 0;
+  loop(fill_segs,
+    a0 = j * (2 * $pi / 40);
+    a1 = (j + 1) * (2 * $pi / 40);
+    frozen ? ui_ice(0.95) : (slider1 >= 0.5 ? ui_ice(0.58) : ui_ac(0.80));
+    ui_line(cx + sin(a0) * (r_core + 6), cy - cos(a0) * (r_core + 6),
+            cx + sin(a1) * (r_core + 6), cy - cos(a1) * (r_core + 6));
+    j += 1;
+  );
+
+  // Write head needle at 12 o'clock
+  frozen ? ui_ice(0.75) : ui_prl(0.95);
+  ui_line(cx, cy - r_ring - 28, cx, cy - r_ring + 10);
+  ui_dot(cx, cy - r_ring - 28, 2.5, 1);
+
+  // Fading stardust grain wake
+  tr_i = 0;
+  loop(36,
+    vis_tr_a[tr_i] > 0.02 ? (
+      vis_tr_a[tr_i] *= 0.88;
+      ta = vis_tr_a[tr_i];
+      vis_tr_rev[tr_i] ? ui_rev(ta * 0.50) : ui_ac(ta * 0.50);
+      ui_dot(vis_tr_x[tr_i], vis_tr_y[tr_i], max(1.0, vis_tr_r[tr_i] * ta), 1);
+    );
+    tr_i += 1;
+  );
+
+  // The 4 Live Orbiting DSP Grains (G1..G4)
+  j = 0;
+  loop(4,
+    ready && gv[j] ? (
+      ph = clamp(gp[j], 0, 1);
+      win = 0.5 - 0.5 * cos(2 * $pi * ph);
+      age_ms = wrap(wr - (ga[j] + ph * gl[j] * gr[j]), N) / sr_eff * 1000;
+      g_ang = clamp(age_ms / ring_ms, 0, 1) * 2 * $pi;
+      g_rev = gr[j] < 0;
+      g_rad = r_ring + ((j & 1) ? 1 : -1) * (5 + slider8 * 0.15) + clamp(slider5 * 0.6, -7, 7);
+      gx = cx + sin(g_ang) * g_rad;
+      gy = cy - cos(g_ang) * g_rad;
+
+      win > 0.18 ? (
+        vis_tr_x[vis_tr_wr] = gx;
+        vis_tr_y[vis_tr_wr] = gy;
+        vis_tr_a[vis_tr_wr] = 0.35 + win * 0.55;
+        vis_tr_r[vis_tr_wr] = 2.2 + win * 2.8;
+        vis_tr_rev[vis_tr_wr] = g_rev;
+        vis_tr_wr = (vis_tr_wr + 1) % 36;
+      );
+
+      // Subtle core tether
+      g_rev ? ui_rev(0.18 * win) : ui_ac(0.18 * win);
+      ui_line(cx + sin(g_ang) * (r_core + 8), cy - cos(g_ang) * (r_core + 8), gx, gy);
+
+      // Directional arc showing grain length & forward/reverse flow
+      g_span_a = clamp((gl[j] / sr_eff * 1000) / ring_ms, 0.015, 0.14) * 2 * $pi * (g_rev ? -1 : 1);
+      g_a2 = g_ang - g_span_a * 0.45;
+      g_rev ? ui_rev(0.50 + 0.5 * win) : ui_ac(0.50 + 0.5 * win);
+      ui_line(gx, gy, cx + sin(g_a2) * g_rad, cy - cos(g_a2) * g_rad);
+
+      // Grain orb (radius & luminance driven by Hann envelope)
+      g_rev ? ui_rev(0.20 + 0.26 * win) : ui_ac(0.20 + 0.26 * win);
+      ui_dot(gx, gy, 5.5 + 8.5 * win, 1);
+      g_rev ? ui_rev(0.86 + 0.14 * win) : ui_ac(0.86 + 0.14 * win);
+      ui_dot(gx, gy, 3.0 + 4.0 * win, 1);
+      ui_prl(0.50 + 0.50 * win);
+      ui_dot(gx, gy, 1.5 + 1.4 * win, 1);
+    );
+    j += 1;
+  );
+
+  // Direct Interaction on Observatory (Core = Freeze, Ring = Position & Spray)
+  mdx = ui_mx - cx; mdy = ui_my - cy;
+  md = sqrt(mdx * mdx + mdy * mdy);
+  over_core = md <= r_core + 2;
+  over_ring = (md > r_core + 4) && (md <= r_ring + 32) && ui_hit(vx, vy, vw, vh);
+
+  (over_core || over_ring) ? ui_hover = over_core ? 1 : 101;
+
+  ui_click && over_core ? ui_once(1, slider1 >= 0.5 ? 0 : 1);
+  ui_rclick && over_core ? ui_once(1, 0);
+
+  ui_click && over_ring ? (
+    snapshot();
+    ui_active = 99;
+    ui_x0 = ui_mx; ui_y0 = ui_my;
+    ui_v0 = slider3; ui_v1 = slider4;
+  );
+  ui_down && ui_active == 99 ? (
+    ui_change(3, ui_v0 + (ui_mx - ui_x0) * ((mouse_cap & 4) ? 1.5 : 6.0));
+    ui_change(4, ui_v1 + (ui_y0 - ui_my) * ((mouse_cap & 4) ? 0.6 : 2.6));
+  );
+
+  // Center Core Medallion (LIVE / ARMED / FROZEN)
+  ui_col(0.044, 0.056, 0.088, 0.94); ui_dot(cx, cy, r_core + 2, 1);
+  frozen ? ui_col(0.095 + over_core * 0.025, 0.185 + over_core * 0.03, 0.255 + over_core * 0.03, 1)
+         : ui_col(0.105 + over_core * 0.03, 0.125 + over_core * 0.03, 0.185 + over_core * 0.04, 1);
+  ui_dot(cx, cy, r_core, 1);
+  frozen ? ui_ice(0.95) : (slider1 >= 0.5 ? ui_ice(0.68) : ui_ac(0.55 + over_core * 0.30));
+  ui_dot(cx, cy, r_core, 0);
+
+  frozen ? ui_ice(1) : (slider1 >= 0.5 ? ui_ice(0.88) : ui_ac(1));
+  ui_center_b(cx, cy - 15, frozen ? tr("CONGELADO","FROZEN") : slider1 >= 0.5 ? tr("ARMADO","ARMED") : tr("EN VIVO","LIVE"), 10);
+  sprintf(#orb_s, "%.1f s", available / sr_eff);
+  ui_prl(0.92); ui_center(cx, cy + 2, #orb_s, 11);
+  ui_mut(0.90);
+  ui_center(cx, cy + 18, ready ? tr("4 GRANOS","4 GRAINS") : tr("ESPERA","WAITING"), 8);
+
+  // Corner legends inside Observatory
+  ui_ac(0.95); ui_dot(vx + 22, vy + 22, 3, 1);
+  ui_mut(0.92); ui_txt(vx + 30, vy + 17, tr("DIRECTO","FORWARD"), 9);
+  ui_rev(0.95); ui_dot(vx + 96, vy + 22, 3, 1);
+  ui_mut(0.92); ui_txt(vx + 104, vy + 17, tr("REVERSA","REVERSE"), 9);
+
+  sprintf(#orb_info, "POS %.0fms  |  SPR %.0fms", slider3, slider4);
+  ui_ac(0.88); ui_right(vx + vw - 18, vy + 17, #orb_info, 9);
+
+  ui_mut(0.82);
+  ui_txt(vx + 18, vy + vh - 20, tr("Clic centro: Congelar  |  Arrastra anillo: Posicion / Dispersion", "Click core: Freeze  |  Drag ring: Position / Spray"), 9);
+  sprintf(#orb_pitch, "%+.0f st", slider5);
+  slider5 < 0 ? ui_rev(0.95) : slider5 > 0 ? ui_ac(1) : ui_mut(0.8);
+  ui_right(vx + vw - 18, vy + vh - 20, #orb_pitch, 10);
+);
+
+// =========================================================================
+// MINI SPECTRAL FILTER & STEREO WIDTH STRIP (y: 478..558 inside left panel)
+// Interactive HP (slider9) & LP (slider10) + M/S Width visual arc
+// =========================================================================
+function draw_filter_strip(fx, fy, fw, fh) local(
+  cw, ch, j, t, fhz, hp_x, lp_x, resp, px, py, lx, ly,
+  over_f, over_hp, over_lp, wx, wy, wr, w_ang, a0, a1, s_n
+) (
+  ui_well(fx, fy, fw, fh);
+  cw = fw - 122; ch = fh - 16;
+
+  // Log-frequency mapping: 20 Hz .. 20000 Hz
+  hp_x = fx + 10 + (cw - 20) * clamp(log(slider9 / 20) / log(1000), 0, 1);
+  lp_x = fx + 10 + (cw - 20) * clamp(log(slider10 / 20) / log(1000), 0, 1);
+
+  // Vertical frequency grid (100Hz, 1kHz, 10kHz)
+  ui_col(0.18, 0.215, 0.31, 0.65);
+  px = fx + 10 + (cw - 20) * (log(100 / 20) / log(1000)); ui_line(px, fy + 8, px, fy + fh - 8);
+  px = fx + 10 + (cw - 20) * (log(1000 / 20) / log(1000)); ui_line(px, fy + 8, px, fy + fh - 8);
+  px = fx + 10 + (cw - 20) * (log(10000 / 20) / log(1000)); ui_line(px, fy + 8, px, fy + fh - 8);
+
+  // 1-pole HP + LP magnitude response curve
+  j = 0;
+  loop(64,
+    t = j / 63;
+    fhz = 20 * exp(t * log(1000));
+    resp = (fhz / sqrt(fhz * fhz + slider9 * slider9)) * (slider10 / sqrt(fhz * fhz + slider10 * slider10));
+    px = fx + 10 + t * (cw - 20);
+    py = fy + fh - 10 - resp * (ch - 14);
+    j > 0 ? (
+      ui_ac(0.18);
+      ui_tri(lx, fy + fh - 10, lx, ly, px, py);
+      ui_tri(lx, fy + fh - 10, px, py, px, fy + fh - 10);
+      ui_ac(0.95);
+      ui_line(lx, ly, px, py);
+    );
+    lx = px; ly = py;
+    j += 1;
+  );
+
+  // HP & LP Draggable Handles (+ right-click reset)
+  over_hp = abs(ui_mx - hp_x) < 12 && ui_my >= fy && ui_my < fy + fh;
+  over_lp = abs(ui_mx - lp_x) < 12 && ui_my >= fy && ui_my < fy + fh;
+  over_f  = ui_hit(fx, fy, cw, fh);
+  over_f ? ui_hover = over_hp ? 9 : over_lp ? 10 : 102;
+
+  ui_click && over_f ? (
+    snapshot();
+    ui_active = (abs(ui_mx - hp_x) <= abs(ui_mx - lp_x)) ? 98 : 97;
+  );
+  ui_rclick && over_f ? (
+    (abs(ui_mx - hp_x) <= abs(ui_mx - lp_x)) ? ui_once(9, def[8]) : ui_once(10, def[9]);
+  );
+  ui_down && ui_active == 98 ? (
+    t = clamp((ui_mx - (fx + 10)) / (cw - 20), 0, 1);
+    ui_change(9, 20 * exp(t * log(1000)));
+  );
+  ui_down && ui_active == 97 ? (
+    t = clamp((ui_mx - (fx + 10)) / (cw - 20), 0, 1);
+    ui_change(10, 20 * exp(t * log(1000)));
+  );
+
+  ui_ac(0.95); ui_line(hp_x, fy + 10, hp_x, fy + fh - 10);
+  ui_col(0.066, 0.084, 0.124, 1); ui_dot(hp_x, fy + 26, 4.5, 1);
+  ui_prl(over_hp || ui_active == 98 ? 1 : 0.88); ui_dot(hp_x, fy + 26, 4.5, 0);
+
+  ui_rev(0.95); ui_line(lp_x, fy + 10, lp_x, fy + fh - 10);
+  ui_col(0.066, 0.084, 0.124, 1); ui_dot(lp_x, fy + 26, 4.5, 1);
+  ui_rev(over_lp || ui_active == 97 ? 1 : 0.88); ui_dot(lp_x, fy + 26, 4.5, 0);
+
+  ui_mut(0.92);
+  sprintf(#fl_lbl, "HP %s  /  LP %s", ui_value(9), ui_value(10));
+  ui_txt(fx + 12, fy + 6, #fl_lbl, 9);
+
+  // Divider + Stereo Width Arc Gauge (right 122px)
+  ui_col(0.21, 0.245, 0.35, 0.9); ui_line(fx + cw, fy + 8, fx + cw, fy + fh - 8);
+  wx = fx + cw + 61; wy = fy + fh - 16; wr = 32;
+  ui_mut(0.92); ui_center(wx, fy + 6, tr("ANCHURA","WIDTH"), 9);
+  ui_col(0.21, 0.25, 0.36, 0.85);
+  s_n = 16;
+  j = 0;
+  loop(s_n,
+    a0 = -1.25 + j * 2.5 / s_n;
+    a1 = -1.25 + (j + 1) * 2.5 / s_n;
+    ui_line(wx + sin(a0) * wr, wy - cos(a0) * wr, wx + sin(a1) * wr, wy - cos(a1) * wr);
+    j += 1;
+  );
+  w_ang = clamp(slider12 / 150, 0, 1) * 1.25;
+  w_ang > 0.02 ? (
+    ui_ac(0.22);
+    ui_tri(wx, wy, wx - sin(w_ang) * wr, wy - cos(w_ang) * wr, wx + sin(w_ang) * wr, wy - cos(w_ang) * wr);
+    ui_ac(0.98);
+    ui_line(wx, wy, wx - sin(w_ang) * wr, wy - cos(w_ang) * wr);
+    ui_line(wx, wy, wx + sin(w_ang) * wr, wy - cos(w_ang) * wr);
+  ) : (
+    ui_ac(0.95); ui_line(wx, wy, wx, wy - wr);
+  );
+  ui_ac(1); sprintf(#w_val, "%.0f%%", slider12); ui_center(wx, wy - 10, #w_val, 10);
+);
+
+// =========================================================================
+// CLEAN BILINGUAL QUICK MANUAL OVERLAY (renders in Left Stage when ? is on)
+// =========================================================================
+function draw_manual_panel(vx, vy, vw, vh) (
+  ui_well(vx, vy, vw, vh);
+  ui_seg(vx + 14, vy + 14, 158, 26, tr("1. INICIO","1. OVERVIEW"), ui_man_page == 0, 10) ? ui_man_page = 0;
+  ui_seg(vx + 178, vy + 14, 160, 26, tr("2. CONTROLES","2. CONTROLS"), ui_man_page == 1, 10) ? ui_man_page = 1;
+  ui_seg(vx + 344, vy + 14, 158, 26, tr("3. ATAJOS / TIPS","3. SHORTCUTS"), ui_man_page == 2, 10) ? ui_man_page = 2;
+
+  ui_man_page == 0 ? (
+    ui_ac(1); ui_txt_b(vx + 20, vy + 58, tr("NEBULA - Motor Granular Estereo (4 Granos Hann)","NEBULA - Stereo Granular Engine (4 Hann Grains)"), 13);
+    ui_prl(0.90);
+    ui_txt(vx + 20, vy + 88,  tr("- Bufer circular estereo en tiempo real (~21.8 s a 48 kHz) con Freeze.", "- Real-time stereo circular buffer (~21.8 s at 48 kHz) with Freeze."), 12);
+    ui_txt(vx + 20, vy + 114, tr("- El Observatorio Orbital muestra la forma de onda real del historial", "- The Orbital Observatory shows the live circular waveform history"), 12);
+    ui_txt(vx + 28, vy + 132, tr("y los 4 granos en orbita (indigo = directo, violeta = reversa).", "and all 4 orbiting grains (indigo = forward, violet = reverse)."), 12);
+    ui_txt(vx + 20, vy + 160, tr("- Haz clic en el nucleo central para activar CONGELADO (Freeze).", "- Click the center medallion to toggle FROZEN capture."), 12);
+    ui_txt(vx + 20, vy + 186, tr("- Arrastra sobre el anillo para mover Posicion y Dispersion en vivo.", "- Drag directly on the ring to scrub Position and Spray live."), 12);
+    ui_txt(vx + 20, vy + 214, tr("- 18 presets de fabrica, comparacion A/B, UNDO, VARIAR e INIT.", "- 18 factory presets, A/B compare, UNDO, VARY macros, and INIT."), 12);
+    ui_mut(0.95);
+    ui_txt(vx + 20, vy + 256, tr("Flujo de senal:", "Signal flow:"), 11);
+    ui_prl(0.80);
+    ui_txt(vx + 20, vy + 276, tr("Entrada -> Bufer Circular -> 4 Granos -> HP/LP -> Anchura M/S -> Mezcla -> Salida", "Input -> Circular Buffer -> 4 Grains -> HP/LP -> M/S Width -> Mix -> Output"), 11);
+    ui_ice(0.95);
+    ui_txt(vx + 20, vy + 318, tr("Pulsa ? otra vez o Esc en cualquier momento para volver al Observatorio.", "Click ? again or press Esc anytime to return to the Observatory."), 11);
+  ) : ui_man_page == 1 ? (
+    ui_ac(1); ui_txt_b(vx + 20, vy + 58, tr("REFERENCIA RAPIDA (TODOS VISIBLES EN EL PANEL DERECHO)", "QUICK PARAMETER REFERENCE (ALL VISIBLE ON RIGHT DECK)"), 12);
+    ui_rev(0.95); ui_txt_b(vx + 20, vy + 88, tr("FILA 1 - TIEMPO Y NUBE", "ROW 1 - TIME & CLOUD"), 11);
+    ui_prl(0.88); ui_txt(vx + 20, vy + 106, tr("Grano (30-240 ms)  |  Posicion (10-2000 ms)  |  Dispersion (0-650 ms)", "Grain (30-240 ms)  |  Position (10-2000 ms)  |  Spray (0-650 ms)"), 11);
+    ui_rev(0.95); ui_txt_b(vx + 20, vy + 138, tr("FILA 2 - TONO Y DIRECCION", "ROW 2 - PITCH & DIRECTION"), 11);
+    ui_prl(0.88); ui_txt(vx + 20, vy + 156, tr("Tono (-12..+12 st)  |  Deriva (0-50 ct)  |  Reversa (0-100%)", "Pitch (-12..+12 st)  |  Drift (0-50 ct)  |  Reverse (0-100%)"), 11);
+    ui_rev(0.95); ui_txt_b(vx + 20, vy + 188, tr("FILA 3 - ESPACIO Y TEXTURA", "ROW 3 - SPACE & TEXTURE"), 11);
+    ui_prl(0.88); ui_txt(vx + 20, vy + 206, tr("Apertura (paneo L/R)  |  Movimiento (nivel azar)  |  Anchura (M/S 0-150%)", "Spread (L/R pan)  |  Motion (amp var.)  |  Width (M/S 0-150%)"), 11);
+    ui_rev(0.95); ui_txt_b(vx + 20, vy + 238, tr("FILA 4 - FILTRO Y CAPTURA", "ROW 4 - TONE & CAPTURE"), 11);
+    ui_prl(0.88); ui_txt(vx + 20, vy + 256, tr("Pasa Altos (20-1500 Hz)  |  Pasa Bajos (500-18k Hz)  |  Congelar", "High Pass (20-1500 Hz)  |  Low Pass (500-18k Hz)  |  Freeze"), 11);
+    ui_rev(0.95); ui_txt_b(vx + 20, vy + 288, tr("BARRA INFERIOR - MASTER", "BOTTOM BAR - MASTER"), 11);
+    ui_prl(0.88); ui_txt(vx + 20, vy + 306, tr("Medidores IN / WET / OUT con retencion de pico  |  Mezcla  |  Salida", "IN / WET / OUT peak-hold meters  |  Mix  |  Output"), 11);
+  ) : (
+    ui_ac(1); ui_txt_b(vx + 20, vy + 58, tr("ATAJOS Y CONSEJOS DE MEZCLA", "SHORTCUTS & MIXING TIPS"), 13);
+    ui_prl(0.90);
+    ui_txt(vx + 20, vy + 88,  tr("- Arrastra diales en vertical (faders en horizontal). Ctrl = ajuste fino.", "- Drag dials vertically (faders horizontally). Hold Ctrl for fine mode."), 12);
+    ui_txt(vx + 20, vy + 114, tr("- Rueda del raton ajusta pasos (+Ctrl minimo). Clic derecho = reset.", "- Mouse wheel steps values (+Ctrl minimum step). Right-click = reset."), 12);
+    ui_txt(vx + 20, vy + 140, tr("- MEM A guarda un estado; A/B compara. UNDO revierte el ultimo cambio.", "- STORE A snapshots state; A/B toggles. UNDO reverts last change."), 12);
+    ui_txt(vx + 20, vy + 166, tr("- VARIAR muta Grano, Posicion, Dispersion, Tono y Reversa suavemente.", "- VARY gently mutates Grain, Position, Spray, Pitch, and Reverse."), 12);
+    ui_txt(vx + 20, vy + 192, tr("- En envio Aux/Send: carga 'Aux Starfield' o fija Mezcla al 100%.", "- On Aux/Send tracks: load 'Aux Starfield' or set Mix = 100%."), 12);
+    ui_txt(vx + 20, vy + 218, tr("- Al saltar en la linea de tiempo sin Freeze, el bufer se limpia solo.", "- Timeline seeks automatically clear the buffer when Freeze is off."), 12);
+    ui_mut(0.95);
+    sprintf(#m_stat, tr("Frecuencia: %.0f Hz   |   Tempo: %.1f BPM   |   Medidores de pico", "Sample rate: %.0f Hz   |   Tempo: %.1f BPM   |   Peak meters"), srate, tempo);
+    ui_txt(vx + 20, vy + 264, #m_stat, 11);
+  );
+
+  ui_btn(vx + 20, vy + vh - 46, 174, 30, native ? tr("OCULTAR PARAMS HOST","HIDE HOST PARAMS") : tr("PARAMS DEL HOST","HOST PARAMS"), native, 10) ? (
+    native = !native; slider_show(-1, native);
+  );
+  ui_btn(vx + vw - 154, vy + vh - 46, 134, 30, tr("CERRAR MANUAL","CLOSE MANUAL"), 1, 10) ? ui_page = 0;
+);
+
+// =========================================================================
+// MAIN @gfx FRAME
+// =========================================================================
+ui_lang = ui_lang >= 0.5 ? 1 : 0;
+ui_key = gfx_getchar();
+ui_key == 27 && ui_page == 3 ? ui_page = 0;
+
+ui_s = max(0.001, min(gfx_w / 1000, gfx_h / 700));
+ui_ox = (gfx_w - 1000 * ui_s) * 0.5;
+ui_oy = (gfx_h - 700 * ui_s) * 0.5;
+ui_mx = (mouse_x - ui_ox) / ui_s;
+ui_my = (mouse_y - ui_oy) / ui_s;
+ui_down = (mouse_cap & 1) != 0;
+ui_rd = (mouse_cap & 2) != 0;
+ui_click = ui_down && !ui_last;
+ui_rclick = ui_rd && !ui_lastR;
+ui_hover = 0;
+
+!ui_down && ui_active > 0 ? (
+  ui_active == 99 ? (ui_end(3); ui_end(4);) :
+  ui_active == 98 ? ui_end(9) :
+  ui_active == 97 ? ui_end(10) :
+                    ui_end(ui_active);
+  ui_active = 0;
+);
+
+// Deep cosmic midnight-indigo chassis (faithful to original NEBULA .045,.055,.075)
+ui_col(0.048, 0.060, 0.094, 1); gfx_rect(0, 0, gfx_w, gfx_h);
+
+// --- TOP HEADER BAR (y: 0..60) ---
+ui_col(0.092, 0.112, 0.162, 1); ui_box(0, 0, 1000, 60);
+ui_ac(0.42); ui_line(0, 60, 1000, 60);
+
+// Orbital emblem + signature periwinkle NEBULA wordmark
+ui_ac(0.95);  ui_dot(30, 29, 9.5, 0);
+ui_rev(0.95); ui_dot(36.7, 22.3, 2.3, 1);
+ui_prl(0.95); ui_dot(30, 29, 2.5, 1);
+ui_ac(1.0);   ui_txt_b(48, 13, "NEBULA", 21);
+ui_rev(0.90); ui_txt(140, 20, "1.1", 11);
+ui_mut(0.90); ui_txt(49, 39, "GRANULAR STUDIO  |  PARANOID AUDIO", 9);
+
+// Preset Selector
+ui_btn(254, 14, 28, 32, "<", 0, 12) ? loadpreset(preset < 0 ? 17 : wrap(preset - 1, 18));
+ui_over_pre = ui_hit(284, 14, 224, 32);
+ui_well(284, 14, 224, 32);
+ui_over_pre ? (ui_ac(0.14); ui_box(285, 15, 222, 30););
+ui_ac(0.98); ui_txt(295, 23, ptitle(preset), 12);
+ui_ac(0.80); ui_tri(493, 27, 501, 27, 497, 33);
+ui_click && ui_over_pre ? (
+  gfx_x = ui_ox + 284 * ui_s; gfx_y = ui_oy + 48 * ui_s;
+  ui_pick = gfx_showmenu("Soft Granular|Vocal Halo|Velvet Cloud|Liminal Memory|Reverse Bloom|Octave Mist|Sub Ocean|Broken Glass|Tape Particles|Cathedral Dust|Freeze Ready|Aux Starfield|Frozen Dust|Ghost Grains|Infinite Bloom|Starlight Shimmer|Velvet Subcloud|Quiet Memory");
+  ui_pick > 0 && ui_pick <= 18 ? loadpreset(ui_pick - 1);
+);
+ui_btn(510, 14, 28, 32, ">", 0, 12) ? loadpreset(preset < 0 ? 0 : wrap(preset + 1, 18));
+
+// Utilities + ES/EN + Manual ?
+ui_btn(550, 14, 64, 32, tr("MEM A","STORE A"), ui_cv, 10) ? ui_store();
+ui_btn(618, 14, 40, 32, "A/B", ui_cv, 10) ? ui_swap();
+ui_btn(662, 14, 52, 32, "UNDO", undoValid, 10) ? swapab();
+ui_btn(718, 14, 60, 32, tr("VARIAR","VARY"), 0, 10) ? ui_random();
+ui_btn(782, 14, 48, 32, "INIT", 0, 10) ? loadpreset(-1);
+
+ui_seg(842, 14, 34, 32, "ES", ui_lang == 0, 10) ? ui_lang = 0;
+ui_seg(876, 14, 34, 32, "EN", ui_lang == 1, 10) ? ui_lang = 1;
+ui_btn(920, 14, 60, 32, ui_page == 3 ? tr("VER","VIEW") : "? INFO", ui_page == 3, 10) ? (ui_page = (ui_page == 3) ? 0 : 3;);
+
+// =========================================================================
+// LEFT PANEL: ORBITAL GRAIN OBSERVATORY + FILTER STRIP (x: 20..556, y: 72..570)
+// =========================================================================
+ui_panel(20, 72, 536, 498, 0.095, 0.115, 0.162);
+
+ui_ac(1); ui_txt_b(32, 83, ui_page == 3 ? tr("GUIA RAPIDA DE NEBULA","NEBULA QUICK GUIDE") : tr("OBSERVATORIO ORBITAL","ORBITAL OBSERVATORY"), 11);
+sprintf(#hdr_sr, "%.0f Hz  |  %.0f BPM", srate, tempo);
+ui_mut(0.90); ui_right(544, 84, #hdr_sr, 10);
+
+ui_page == 3 ? (
+  draw_manual_panel(30, 104, 516, 454);
+) : (
+  draw_observatory(30, 104, 516, 364);
+  draw_filter_strip(30, 478, 516, 80);
+);
+
+// =========================================================================
+// RIGHT PANEL: ALL-IN-ONE 3x4 CONTROL DECK (x: 568..980, y: 72..570)
+// Zero tab switching - every single parameter visible at a glance
+// =========================================================================
+ui_panel(568, 72, 412, 498, 0.104, 0.125, 0.176);
+
+ui_ac(1); ui_txt_b(580, 83, tr("NUBE Y ESPACIO","CLOUD & SPACE"), 11);
+ui_btn(864, 78, 106, 22, native ? tr("OCULTAR HOST","HIDE HOST") : tr("PARAMS HOST","HOST PARAMS"), native, 9) ? (
+  native = !native; slider_show(-1, native);
+);
+ui_col(0.21, 0.245, 0.35, 0.9); ui_line(576, 104, 972, 104);
+
+// Subtle indigo grid hairlines (3 cols x 4 rows)
+ui_col(0.185, 0.218, 0.315, 0.75);
+ui_line(708, 110, 708, 562);
+ui_line(840, 110, 840, 562);
+ui_line(578, 220, 970, 220);
+ui_line(578, 334, 970, 334);
+ui_line(578, 448, 970, 448);
+
+// Row 1: TIME & CLOUD (Grain, Position, Spray)
+ui_dial(2,  576, 106, 132, 114, 0);
+ui_dial(3,  708, 106, 132, 114, 0);
+ui_dial(4,  840, 106, 132, 114, 0);
+
+// Row 2: PITCH & DIRECTION (Pitch [bipolar], Drift, Reverse [violet])
+ui_dial(5,  576, 220, 132, 114, 2);
+ui_dial(6,  708, 220, 132, 114, 0);
+ui_dial(7,  840, 220, 132, 114, 1);
+
+// Row 3: SPACE & TEXTURE (Spread, Motion, Width)
+ui_dial(8,  576, 334, 132, 114, 0);
+ui_dial(11, 708, 334, 132, 114, 0);
+ui_dial(12, 840, 334, 132, 114, 0);
+
+// Row 4: TONE & CAPTURE (High Pass, Low Pass [violet], Freeze [ice-cyan])
+ui_dial(9,  576, 448, 132, 114, 0);
+ui_dial(10, 708, 448, 132, 114, 1);
+ui_freeze_cell(840, 448, 132, 114);
+
+// =========================================================================
+// PERSISTENT MASTER METER & MIX/OUTPUT STRIP (y: 582..652)
+// =========================================================================
+ui_panel(20, 582, 960, 70, 0.095, 0.115, 0.162);
+
+ui_meter_ph(34,  597, 162, tr("ENTRADA","INPUT"), meterIn,  0);
+ui_meter_ph(210, 597, 162, tr("EFECTO","WET"),    meterWet, 1);
+ui_meter_ph(386, 597, 162, tr("SALIDA","OUTPUT"), meterOut, 2);
+
+ui_col(0.21, 0.245, 0.35, 0.85); ui_line(568, 592, 568, 642);
+
+ui_fader(13, 588, 597, 180, 0);
+ui_fader(14, 786, 597, 180, 1);
+
+// =========================================================================
+// STATUS / HINT FOOTER (y: 660..688)
+// =========================================================================
+ui_col(0.088, 0.106, 0.150, 1); ui_box(20, 660, 960, 28);
+ui_col(0.20, 0.235, 0.33, 0.88); ui_border(20, 660, 960, 28);
+ui_ac(ui_hover > 0 ? 1.0 : 0.88);
+ui_txt(30, 668, hintstr(ui_hover), 10);
+
+ui_last = ui_down;
+ui_lastR = ui_rd;

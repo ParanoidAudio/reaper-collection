@@ -1,0 +1,1165 @@
+// Copyright (c) 2026 Julio Guzman. All rights reserved.
+// Licensed under GNU GPL v3 (or your chosen license)
+// Official repository: https://github.com/tu-usuario/tu-repositorio
+desc:ORBIT - Stereo Delay
+// Stereo Motion 2.1 | Independent stereo JSFX
+tags: stereo delay stereo
+options:maxmem=4000000
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:380<20,4000,1>Time ms
+slider2:0<0,1,1>Sync 
+slider3:2<0,7,1>Division 
+slider4:35<0,85,1>Feedback %
+slider5:0<0,100,1>Cross %
+slider6:100<20,2000,5>High pass Hz
+slider7:6500<500,18000,50>Low pass Hz
+slider8:20<0,100,1>Duck %
+slider9:2<0,15,0.1>Motion ms
+slider10:0.25<0.05,5,0.05>Rate Hz
+slider11:10<0,100,1>Tape %
+slider12:100<0,150,1>Width %
+slider13:0<0,100,1>Mix %
+slider14:0<-24,6,0.1>Output dB
+slider15:0<0,2,1{Left first,Right first,Stereo legacy}>Ping Start
+
+@init
+ext_noinit=1;ext_tail_size=-1;slider_show(-1,0);preset=-1;undoValid=0;lastDown=0;active=0;meterIn=0;meterOut=0;meterWet=0;native=0;
+function clamp(v,lo,hi) (max(lo,min(hi,v)););
+function wrap(v,n) (v-floor(v/n)*n;);
+opt_db2ln=log(10)*0.05; opt_nm=1048575;
+function dbgain(db) (exp(db*opt_db2ln));
+or_n=1048576; or_bl=4096; or_br=or_bl+or_n; or_write_idx=0; or_phase=0; timeS=0; or_mix=0; or_gain=1; or_env=0; or_sr0=0; or_lim=1; or_reset=0; duck=1; or_test_request=0; or_test_left=0; or_test_phase=0; or_bad=0;
+function division8(v)(v==0?.25:v==1?.5:v==2?1:v==3?2:v==4?4:v==5?.75:v==6?1/3:1.5;);
+
+pre=3000000;def=pre+800;loMem=def+15;hiMem=loMem+15;stepMem=hiMem+15;ab=stepMem+15;
+pre[0]=95;pre[1]=0;pre[2]=2;pre[3]=12;pre[4]=0;pre[5]=100;pre[6]=6500;pre[7]=20;pre[8]=2;pre[9]=0.25;pre[10]=10;pre[11]=100;pre[12]=18;pre[13]=0;pre[14]=0;
+pre[15]=380;pre[16]=1;pre[17]=2;pre[18]=28;pre[19]=0;pre[20]=100;pre[21]=6500;pre[22]=20;pre[23]=2;pre[24]=0.25;pre[25]=10;pre[26]=100;pre[27]=24;pre[28]=0;pre[29]=0;
+pre[30]=380;pre[31]=1;pre[32]=5;pre[33]=42;pre[34]=60;pre[35]=100;pre[36]=6500;pre[37]=20;pre[38]=2;pre[39]=0.25;pre[40]=10;pre[41]=100;pre[42]=28;pre[43]=0;pre[44]=0;
+pre[45]=380;pre[46]=1;pre[47]=6;pre[48]=36;pre[49]=50;pre[50]=100;pre[51]=6500;pre[52]=20;pre[53]=2;pre[54]=0.25;pre[55]=10;pre[56]=100;pre[57]=30;pre[58]=0;pre[59]=0;
+pre[60]=430;pre[61]=0;pre[62]=2;pre[63]=48;pre[64]=0;pre[65]=100;pre[66]=4200;pre[67]=20;pre[68]=4;pre[69]=0.2;pre[70]=48;pre[71]=100;pre[72]=34;pre[73]=0;pre[74]=0;
+pre[75]=710;pre[76]=0;pre[77]=2;pre[78]=66;pre[79]=85;pre[80]=100;pre[81]=2200;pre[82]=20;pre[83]=2;pre[84]=0.25;pre[85]=10;pre[86]=100;pre[87]=40;pre[88]=0;pre[89]=0;
+pre[90]=520;pre[91]=0;pre[92]=2;pre[93]=65;pre[94]=100;pre[95]=100;pre[96]=6500;pre[97]=20;pre[98]=3;pre[99]=0.25;pre[100]=10;pre[101]=100;pre[102]=42;pre[103]=0;pre[104]=0;
+pre[105]=950;pre[106]=0;pre[107]=2;pre[108]=70;pre[109]=0;pre[110]=100;pre[111]=6500;pre[112]=20;pre[113]=8;pre[114]=0.12;pre[115]=10;pre[116]=100;pre[117]=45;pre[118]=0;pre[119]=0;
+pre[120]=330;pre[121]=0;pre[122]=2;pre[123]=38;pre[124]=0;pre[125]=100;pre[126]=6500;pre[127]=80;pre[128]=2;pre[129]=0.25;pre[130]=10;pre[131]=100;pre[132]=35;pre[133]=0;pre[134]=0;
+pre[135]=680;pre[136]=0;pre[137]=2;pre[138]=76;pre[139]=75;pre[140]=100;pre[141]=4000;pre[142]=20;pre[143]=5;pre[144]=0.25;pre[145]=10;pre[146]=100;pre[147]=45;pre[148]=0;pre[149]=0;
+pre[150]=65;pre[151]=0;pre[152]=2;pre[153]=20;pre[154]=0;pre[155]=200;pre[156]=6500;pre[157]=20;pre[158]=2;pre[159]=0.25;pre[160]=10;pre[161]=100;pre[162]=14;pre[163]=0;pre[164]=0;
+pre[165]=1200;pre[166]=0;pre[167]=2;pre[168]=75;pre[169]=70;pre[170]=100;pre[171]=6500;pre[172]=20;pre[173]=2;pre[174]=0.25;pre[175]=10;pre[176]=100;pre[177]=100;pre[178]=-6;pre[179]=0;
+pre[180]=72;pre[181]=0;pre[182]=2;pre[183]=12;pre[184]=15;pre[185]=100;pre[186]=6500;pre[187]=55;pre[188]=2;pre[189]=0.25;pre[190]=10;pre[191]=100;pre[192]=18;pre[193]=0;pre[194]=0;
+pre[195]=380;pre[196]=1;pre[197]=5;pre[198]=58;pre[199]=95;pre[200]=100;pre[201]=8200;pre[202]=20;pre[203]=3.5;pre[204]=0.25;pre[205]=10;pre[206]=100;pre[207]=36;pre[208]=0;pre[209]=0;
+pre[210]=430;pre[211]=0;pre[212]=2;pre[213]=61;pre[214]=0;pre[215]=100;pre[216]=3100;pre[217]=20;pre[218]=4;pre[219]=0.2;pre[220]=55;pre[221]=100;pre[222]=32;pre[223]=0;pre[224]=0;
+pre[225]=960;pre[226]=0;pre[227]=2;pre[228]=73;pre[229]=80;pre[230]=100;pre[231]=5100;pre[232]=20;pre[233]=5;pre[234]=0.25;pre[235]=10;pre[236]=100;pre[237]=38;pre[238]=0;pre[239]=0;
+pre[240]=250;pre[241]=0;pre[242]=2;pre[243]=47;pre[244]=0;pre[245]=100;pre[246]=4200;pre[247]=20;pre[248]=12;pre[249]=1.1;pre[250]=65;pre[251]=100;pre[252]=40;pre[253]=0;pre[254]=0;
+pre[255]=1200;pre[256]=0;pre[257]=2;pre[258]=38;pre[259]=70;pre[260]=100;pre[261]=9200;pre[262]=72;pre[263]=2;pre[264]=0.25;pre[265]=10;pre[266]=100;pre[267]=100;pre[268]=-6;pre[269]=0;
+pre[270]=300;pre[271]=0;pre[272]=2;pre[273]=48;pre[274]=100;pre[275]=90;pre[276]=10500;pre[277]=0;pre[278]=0;pre[279]=0.25;pre[280]=0;pre[281]=100;pre[282]=38;pre[283]=-3;pre[284]=0;
+pre[285]=300;pre[286]=0;pre[287]=2;pre[288]=48;pre[289]=100;pre[290]=90;pre[291]=10500;pre[292]=0;pre[293]=0;pre[294]=0.25;pre[295]=0;pre[296]=100;pre[297]=38;pre[298]=-3;pre[299]=1;
+pre[300]=220;pre[301]=0;pre[302]=2;pre[303]=35;pre[304]=100;pre[305]=120;pre[306]=9000;pre[307]=10;pre[308]=0;pre[309]=0.25;pre[310]=0;pre[311]=115;pre[312]=32;pre[313]=-3;pre[314]=0;
+pre[315]=330;pre[316]=0;pre[317]=2;pre[318]=38;pre[319]=45;pre[320]=120;pre[321]=8500;pre[322]=15;pre[323]=1;pre[324]=0.25;pre[325]=8;pre[326]=100;pre[327]=28;pre[328]=0;pre[329]=2;
+pre[330]=380;pre[331]=0;pre[332]=2;pre[333]=35;pre[334]=100;pre[335]=100;pre[336]=6500;pre[337]=20;pre[338]=2;pre[339]=0.25;pre[340]=10;pre[341]=100;pre[342]=30;pre[343]=0;pre[344]=2;
+pre[345]=90;pre[346]=0;pre[347]=2;pre[348]=22;pre[349]=100;pre[350]=100;pre[351]=10500;pre[352]=10;pre[353]=0;pre[354]=0.25;pre[355]=0;pre[356]=100;pre[357]=22;pre[358]=0;pre[359]=0;
+pre[360]=380;pre[361]=1;pre[362]=1;pre[363]=45;pre[364]=100;pre[365]=80;pre[366]=14500;pre[367]=5;pre[368]=0.3;pre[369]=0.15;pre[370]=0;pre[371]=100;pre[372]=32;pre[373]=-3;pre[374]=0;
+pre[375]=380;pre[376]=1;pre[377]=5;pre[378]=50;pre[379]=100;pre[380]=80;pre[381]=14500;pre[382]=5;pre[383]=0.3;pre[384]=0.15;pre[385]=0;pre[386]=100;pre[387]=32;pre[388]=-3;pre[389]=1;
+pre[390]=380;pre[391]=1;pre[392]=6;pre[393]=40;pre[394]=100;pre[395]=80;pre[396]=14500;pre[397]=5;pre[398]=0.3;pre[399]=0.15;pre[400]=0;pre[401]=100;pre[402]=32;pre[403]=-3;pre[404]=0;
+pre[405]=380;pre[406]=1;pre[407]=2;pre[408]=48;pre[409]=100;pre[410]=80;pre[411]=14500;pre[412]=5;pre[413]=0.3;pre[414]=0.15;pre[415]=0;pre[416]=100;pre[417]=32;pre[418]=-3;pre[419]=1;
+pre[420]=380;pre[421]=1;pre[422]=3;pre[423]=53;pre[424]=100;pre[425]=80;pre[426]=14500;pre[427]=5;pre[428]=0.3;pre[429]=0.15;pre[430]=0;pre[431]=100;pre[432]=32;pre[433]=-3;pre[434]=0;
+pre[435]=380;pre[436]=1;pre[437]=7;pre[438]=49;pre[439]=100;pre[440]=80;pre[441]=14500;pre[442]=5;pre[443]=0.3;pre[444]=0.15;pre[445]=0;pre[446]=120;pre[447]=100;pre[448]=-8;pre[449]=1;
+pre[450]=380;pre[451]=1;pre[452]=1;pre[453]=54;pre[454]=100;pre[455]=105;pre[456]=6500;pre[457]=20;pre[458]=2;pre[459]=0.25;pre[460]=18;pre[461]=100;pre[462]=38;pre[463]=-3;pre[464]=0;
+pre[465]=380;pre[466]=1;pre[467]=5;pre[468]=59;pre[469]=100;pre[470]=105;pre[471]=6500;pre[472]=20;pre[473]=2;pre[474]=0.25;pre[475]=18;pre[476]=100;pre[477]=38;pre[478]=-3;pre[479]=1;
+pre[480]=380;pre[481]=1;pre[482]=6;pre[483]=49;pre[484]=100;pre[485]=105;pre[486]=6500;pre[487]=20;pre[488]=2;pre[489]=0.25;pre[490]=18;pre[491]=100;pre[492]=38;pre[493]=-3;pre[494]=0;
+pre[495]=380;pre[496]=1;pre[497]=2;pre[498]=57;pre[499]=100;pre[500]=105;pre[501]=6500;pre[502]=20;pre[503]=2;pre[504]=0.25;pre[505]=18;pre[506]=100;pre[507]=38;pre[508]=-3;pre[509]=1;
+pre[510]=380;pre[511]=1;pre[512]=3;pre[513]=62;pre[514]=100;pre[515]=105;pre[516]=6500;pre[517]=20;pre[518]=2;pre[519]=0.25;pre[520]=18;pre[521]=100;pre[522]=38;pre[523]=-3;pre[524]=0;
+pre[525]=380;pre[526]=1;pre[527]=7;pre[528]=58;pre[529]=100;pre[530]=105;pre[531]=6500;pre[532]=20;pre[533]=2;pre[534]=0.25;pre[535]=18;pre[536]=120;pre[537]=100;pre[538]=-8;pre[539]=1;
+pre[540]=380;pre[541]=1;pre[542]=1;pre[543]=52;pre[544]=100;pre[545]=130;pre[546]=3500;pre[547]=15;pre[548]=5;pre[549]=0.35;pre[550]=58;pre[551]=100;pre[552]=35;pre[553]=-3;pre[554]=0;
+pre[555]=380;pre[556]=1;pre[557]=5;pre[558]=57;pre[559]=100;pre[560]=130;pre[561]=3500;pre[562]=15;pre[563]=5;pre[564]=0.35;pre[565]=58;pre[566]=100;pre[567]=35;pre[568]=-3;pre[569]=1;
+pre[570]=380;pre[571]=1;pre[572]=6;pre[573]=47;pre[574]=100;pre[575]=130;pre[576]=3500;pre[577]=15;pre[578]=5;pre[579]=0.35;pre[580]=58;pre[581]=100;pre[582]=35;pre[583]=-3;pre[584]=0;
+pre[585]=380;pre[586]=1;pre[587]=2;pre[588]=55;pre[589]=100;pre[590]=130;pre[591]=3500;pre[592]=15;pre[593]=5;pre[594]=0.35;pre[595]=58;pre[596]=100;pre[597]=35;pre[598]=-3;pre[599]=1;
+pre[600]=380;pre[601]=1;pre[602]=3;pre[603]=60;pre[604]=100;pre[605]=130;pre[606]=3500;pre[607]=15;pre[608]=5;pre[609]=0.35;pre[610]=58;pre[611]=100;pre[612]=35;pre[613]=-3;pre[614]=0;
+pre[615]=380;pre[616]=1;pre[617]=7;pre[618]=56;pre[619]=100;pre[620]=130;pre[621]=3500;pre[622]=15;pre[623]=5;pre[624]=0.35;pre[625]=58;pre[626]=120;pre[627]=100;pre[628]=-8;pre[629]=1;
+pre[630]=380;pre[631]=1;pre[632]=1;pre[633]=68;pre[634]=100;pre[635]=155;pre[636]=4400;pre[637]=10;pre[638]=6;pre[639]=0.45;pre[640]=15;pre[641]=100;pre[642]=42;pre[643]=-3;pre[644]=0;
+pre[645]=380;pre[646]=1;pre[647]=5;pre[648]=73;pre[649]=100;pre[650]=155;pre[651]=4400;pre[652]=10;pre[653]=6;pre[654]=0.45;pre[655]=15;pre[656]=100;pre[657]=42;pre[658]=-3;pre[659]=1;
+pre[660]=380;pre[661]=1;pre[662]=6;pre[663]=63;pre[664]=100;pre[665]=155;pre[666]=4400;pre[667]=10;pre[668]=6;pre[669]=0.45;pre[670]=15;pre[671]=100;pre[672]=42;pre[673]=-3;pre[674]=0;
+pre[675]=380;pre[676]=1;pre[677]=2;pre[678]=71;pre[679]=100;pre[680]=155;pre[681]=4400;pre[682]=10;pre[683]=6;pre[684]=0.45;pre[685]=15;pre[686]=100;pre[687]=42;pre[688]=-3;pre[689]=1;
+pre[690]=380;pre[691]=1;pre[692]=3;pre[693]=76;pre[694]=100;pre[695]=155;pre[696]=4400;pre[697]=10;pre[698]=6;pre[699]=0.45;pre[700]=15;pre[701]=100;pre[702]=42;pre[703]=-3;pre[704]=0;
+pre[705]=380;pre[706]=1;pre[707]=7;pre[708]=72;pre[709]=100;pre[710]=155;pre[711]=4400;pre[712]=10;pre[713]=6;pre[714]=0.45;pre[715]=15;pre[716]=120;pre[717]=100;pre[718]=-8;pre[719]=1;
+def[0]=380;loMem[0]=20;hiMem[0]=4000;stepMem[0]=1;
+def[1]=0;loMem[1]=0;hiMem[1]=1;stepMem[1]=1;
+def[2]=2;loMem[2]=0;hiMem[2]=7;stepMem[2]=1;
+def[3]=35;loMem[3]=0;hiMem[3]=85;stepMem[3]=1;
+def[4]=0;loMem[4]=0;hiMem[4]=100;stepMem[4]=1;
+def[5]=100;loMem[5]=20;hiMem[5]=2000;stepMem[5]=5;
+def[6]=6500;loMem[6]=500;hiMem[6]=18000;stepMem[6]=50;
+def[7]=20;loMem[7]=0;hiMem[7]=100;stepMem[7]=1;
+def[8]=2;loMem[8]=0;hiMem[8]=15;stepMem[8]=0.1;
+def[9]=0.25;loMem[9]=0.05;hiMem[9]=5;stepMem[9]=0.05;
+def[10]=10;loMem[10]=0;hiMem[10]=100;stepMem[10]=1;
+def[11]=100;loMem[11]=0;hiMem[11]=150;stepMem[11]=1;
+def[12]=0;loMem[12]=0;hiMem[12]=100;stepMem[12]=1;
+def[13]=0;def[14]=0;loMem[14]=0;hiMem[14]=2;stepMem[14]=1;loMem[13]=-24;hiMem[13]=6;stepMem[13]=0.1;
+function snapshot() local(i)(i=0;loop(15,ab[i]=slider(i+1);i+=1;);abPreset=preset;undoValid=1;);
+function swapab() local(i,t)(undoValid?(i=0;loop(15,t=slider(i+1);slider(i+1)=ab[i];ab[i]=t;i+=1;);t=preset;preset=abPreset;abPreset=t;sliderchange(-1);););
+function loadpreset(k) local(i)(snapshot();i=0;loop(15,slider(i+1)=k<0?def[i]:pre[k*15+i];i+=1;);preset=k;sliderchange(-1););
+
+// UI memory (isolated from DSP buffers and presets)
+ui_extra=3001000;ui_compare=3001200;ui_rand=3001240;ui_page=0;ui_cv=0;ui_active=0;ui_last=0;ui_lastR=0;ui_lang=0;
+ui_rand[0]=1;ui_rand[1]=4;ui_rand[2]=5;ui_rand[3]=8;
+vis_duck_buf=3001300; vis_duck_wr=0; vis_pk_in=0; vis_pk_wet=0; vis_pk_out=0; vis_pk_in_t=0; vis_pk_wet_t=0; vis_pk_out_t=0; vis_pulse=0; ui_man_page=0;
+memset(vis_duck_buf, 1, 64);
+
+@serialize
+file_var(0,preset);file_var(0,undoValid);file_var(0,abPreset);file_mem(0,ab,14);file_var(0,ab[14]);file_var(0,ui_lang);
+
+@block
+or_sr=max(8000,srate);
+(or_sr0!=or_sr || or_reset || or_test_request) ? (
+ memset(or_bl,0,2*or_n); or_write_idx=0; or_lpL=0; or_lpR=0; or_hpL=0; or_hpR=0; or_env=0;
+ timeS=0; or_lim=1; or_phase=0; or_reset=0; or_sr0=or_sr; or_bad=0;
+ or_test_request ? (or_test_left=floor(or_sr*0.06);or_test_phase=0;or_test_request=0;) : or_test_left=0;
+);
+or_target=clamp((slider2>=.5 ? (60/max(20,tempo))*division8(floor(slider3)) : slider1*.001)*or_sr,4,or_n-8);
+timeS<=0 ? timeS=or_target;
+or_slew=1-exp(-1/(or_sr*.040)); or_gs=1-exp(-1/(or_sr*.012));
+or_lp=1-exp(-2*$pi*clamp(slider7,20,or_sr*.45)/or_sr);
+or_hp=1-exp(-2*$pi*clamp(slider6,20,or_sr*.40)/or_sr);
+or_da=1-exp(-1/(or_sr*.008));or_duck_release=1-exp(-1/(or_sr*.24));or_meter=exp(-1/(or_sr*.22));or_rel=1-exp(-1/(or_sr*.10));
+or_fb=clamp(slider4*.01,0,.85);or_cross=clamp(slider5*.01,0,1);or_tape=clamp(slider11*.01,0,1);or_width=clamp(slider12*.01,0,1.5);
+or_mod=clamp(slider9,0,15)*.001*or_sr; or_rate=clamp(slider10,.05,5)/or_sr;
+or_mix_target=clamp(slider13*.01,0,1);or_gain_target=exp(clamp(slider14,-24,6)*opt_db2ln);
+opt_maxD=or_n-4; opt_hasMod=or_mod>0.0001;
+opt_ang=2*$pi*or_phase; opt_lfoS=sin(opt_ang); opt_lfoC=cos(opt_ang);
+opt_w=2*$pi*or_rate; opt_rotS=sin(opt_w); opt_rotC=cos(opt_w);
+opt_1mCross=1-or_cross; opt_1mTape=1-or_tape; opt_hasTape=or_tape>0.0001;
+opt_duckK=clamp(slider8*.01,0,1)*6; opt_hasDuck=opt_duckK>0.0001;
+or_steer=slider15>=1.5?0:or_cross; opt_1mSteer=1-or_steer;
+opt_steerL=slider15<.5?or_steer:0; opt_steerR=(slider15>=.5&&slider15<1.5)?or_steer:0;
+
+@sample
+// No helper with a memory pointer: every ring index is explicitly bounded.
+or_inL=spl0;or_inR=spl1;
+!(abs(or_inL)<=64) ? (or_inL=0;or_bad+=1;);
+!(abs(or_inR)<=64) ? (or_inR=0;or_bad+=1;);
+or_test_left>0 ? (
+ or_test_phase+=1;or_test_left-=1;
+ opt_tw=sin($pi*or_test_phase/(or_sr*.06));
+ or_inL=.12*sin(2*$pi*440*or_test_phase/or_sr)*opt_tw*opt_tw;or_inR=0;
+);
+timeS+=(or_target-timeS)*or_slew;or_phase+=or_rate;or_phase>=1?or_phase-=1;
+opt_hasMod ? (
+ or_dl=clamp(timeS+or_mod*opt_lfoS,3,opt_maxD);
+ or_dR=clamp(timeS+or_mod*opt_lfoC,3,opt_maxD);
+ opt_ns=opt_lfoS*opt_rotC+opt_lfoC*opt_rotS;
+ opt_lfoC=opt_lfoC*opt_rotC-opt_lfoS*opt_rotS;
+ opt_lfoS=opt_ns;
+ or_posL=or_write_idx-or_dl;or_posL<0?or_posL+=or_n;
+ or_posR=or_write_idx-or_dR;or_posR<0?or_posR+=or_n;
+ or_idxL=floor(or_posL);or_idxR=floor(or_posR);
+ or_nextL=(or_idxL+1)&opt_nm;or_nextR=(or_idxR+1)&opt_nm;
+ or_fracL=or_posL-or_idxL;or_fracR=or_posR-or_idxR;
+ or_aL=or_bl[or_idxL]+(or_bl[or_nextL]-or_bl[or_idxL])*or_fracL;
+ or_aR=or_br[or_idxR]+(or_br[or_nextR]-or_br[or_idxR])*or_fracR;
+) : (
+ or_dl=clamp(timeS,3,opt_maxD);
+ or_posL=or_write_idx-or_dl;or_posL<0?or_posL+=or_n;
+ or_idxL=floor(or_posL);or_nextL=(or_idxL+1)&opt_nm;or_fracL=or_posL-or_idxL;
+ or_aL=or_bl[or_idxL]+(or_bl[or_nextL]-or_bl[or_idxL])*or_fracL;
+ or_aR=or_br[or_idxL]+(or_br[or_nextL]-or_br[or_idxL])*or_fracL;
+);
+!(abs(or_aL)<=4)?(or_aL=0;or_bad+=1;);!(abs(or_aR)<=4)?(or_aR=0;or_bad+=1;);
+// Convex filter and cross matrix; soft saturation only attenuates the loop.
+or_lpL+=(or_aL-or_lpL)*or_lp;or_lpR+=(or_aR-or_lpR)*or_lp;
+or_fL=opt_1mCross*or_lpL+or_cross*or_lpR;or_fR=opt_1mCross*or_lpR+or_cross*or_lpL;
+opt_hasTape ? (
+ or_fL=or_fL*opt_1mTape+or_tape*or_fL/(1+abs(or_fL));
+ or_fR=or_fR*opt_1mTape+or_tape*or_fR/(1+abs(or_fR));
+);
+// Steer only the wet input. At cross=100 a mono or stereo source enters one line.
+// Blend preserves the independent original L/R paths at cross=0 or in Stereo legacy.
+or_feed_mono=(or_inL+or_inR)*.5;
+or_feed_left=opt_1mSteer*or_inL+opt_steerL*or_feed_mono;
+or_feed_right=opt_1mSteer*or_inR+opt_steerR*or_feed_mono;
+or_bl[or_write_idx]=clamp(or_feed_left+or_fb*or_fL,-2,2);or_br[or_write_idx]=clamp(or_feed_right+or_fb*or_fR,-2,2);
+or_write_idx=(or_write_idx+1)&opt_nm;
+or_hpL+=(or_lpL-or_hpL)*or_hp;or_hpR+=(or_lpR-or_hpR)*or_hp;
+or_wL=or_lpL-or_hpL;or_wR=or_lpR-or_hpR;
+or_level=max(abs(or_inL),abs(or_inR));or_env+=(or_level-or_env)*(or_level>or_env?or_da:or_duck_release);
+duck=opt_hasDuck ? 1/(1+opt_duckK*or_env) : 1;
+or_mid=(or_wL+or_wR)*.5;or_side=(or_wL-or_wR)*.5*or_width;
+or_wL=(or_mid+or_side)*duck;or_wR=(or_mid-or_side)*duck;
+or_mix+=(or_mix_target-or_mix)*or_gs;or_gain+=(or_gain_target-or_gain)*or_gs;
+or_oL=((1-or_mix)*or_inL+or_mix*or_wL)*or_gain;
+or_oR=((1-or_mix)*or_inR+or_mix*or_wR)*or_gain;
+!(abs(or_oL)<=128)?(or_oL=0;or_bad+=1;);!(abs(or_oR)<=128)?(or_oR=0;or_bad+=1;);
+or_peak=max(abs(or_oL),abs(or_oR));or_need=or_peak>.90 ? .90/or_peak : 1;
+or_lim=or_need<or_lim?or_need:min(or_need,or_lim+(1-or_lim)*or_rel);
+spl0=clamp(or_oL*or_lim,-.90,.90);spl1=clamp(or_oR*or_lim,-.90,.90);
+meterIn=max(or_level,meterIn*or_meter);meterWet=max(max(abs(or_wL),abs(or_wR)),meterWet*or_meter);meterOut=max(max(abs(spl0),abs(spl1)),meterOut*or_meter);
+
+@gfx 1000 700
+function tr(es, en) ( ui_lang ? en : es; );
+
+function pname(k) (
+  k==1 ? tr("Tiempo","Time") :
+  k==2 ? tr("Sincro","Sync") :
+  k==3 ? tr("Division","Division") :
+  k==4 ? tr("Feedback","Feedback") :
+  k==5 ? tr("Cruce","Cross") :
+  k==6 ? tr("Pasa Altos","High Pass") :
+  k==7 ? tr("Pasa Bajos","Low Pass") :
+  k==8 ? tr("Ducking","Duck") :
+  k==9 ? tr("Movimiento","Motion") :
+  k==10? tr("Velocidad","Rate") :
+  k==11? tr("Cinta","Tape") :
+  k==12? tr("Anchura","Width") :
+  k==13? tr("Mezcla","Mix") :
+  k==14? tr("Salida","Output") :
+  k==15? tr("Inicio Ping","Ping Start") : "";
+);
+function unit(k) (
+  k==1?"ms":k==2?"":k==3?"":k==4?"%":k==5?"%":k==6?"Hz":k==7?"Hz":k==8?"%":
+  k==9?"ms":k==10?"Hz":k==11?"%":k==12?"%":k==13?"%":k==14?"dB":"";
+);
+function hintstr(k) (
+  k==1 ? tr("Tiempo libre del retardo en milisegundos (20-4000 ms).","Free delay time in milliseconds (20-4000 ms).") :
+  k==2 ? tr("Sincronizacion: LIBRE (ms) o TEMPO (bloqueado al BPM del proyecto).","Sync mode: FREE (ms) or TEMPO (locked to host BPM).") :
+  k==3 ? tr("Division ritmica (1/16, 1/8, 1/4, 1/2, 1/1, 1/8., 1/8T, 1/4.).","Rhythmic division (1/16, 1/8, 1/4, 1/2, 1/1, 1/8 dot, 1/8 trip, 1/4 dot).") :
+  k==4 ? tr("Realimentacion del eco limitada de forma segura al 85%.","Echo feedback safely capped at 85%.") :
+  k==5 ? tr("Cruce estereo: 0% dual independiente; 100% ping-pong cruzado real.","Stereo crossfeed: 0% independent dual; 100% true ping-pong.") :
+  k==6 ? tr("Filtro pasa altos (20-2000 Hz): limpia graves en las repeticiones.","High-pass filter (20-2000 Hz): clears low-end buildup from repeats.") :
+  k==7 ? tr("Filtro pasa bajos (500-18k Hz): oscurece y suaviza las repeticiones.","Low-pass filter (500-18k Hz): darkens and softens echo repeats.") :
+  k==8 ? tr("Ducking dinamico: atenua el eco automaticamente mientras canta la entrada.","Dynamic ducking: attenuates echoes while dry input is present.") :
+  k==9 ? tr("Movimiento: modulacion de tiempo en cuadratura L/R (0-15 ms).","Motion: quadrature L/R delay time modulation (0-15 ms).") :
+  k==10? tr("Velocidad del LFO de modulacion en cuadratura (0.05-5.0 Hz).","Quadrature modulation LFO rate (0.05-5.0 Hz).") :
+  k==11? tr("Cinta: saturacion suave aplicada solo dentro del lazo de realimentacion.","Tape: soft saturation applied inside the feedback loop only.") :
+  k==12? tr("Anchura Mid/Side del eco (0% mono a 150% panoramico).","Mid/Side stereo width of the wet echoes (0% mono to 150% wide).") :
+  k==13? tr("Mezcla seco/efecto. Fija 100% en pistas auxiliares (Aux/Send).","Dry/wet mix. Set to 100% when used on an Aux/Send track.") :
+  k==14? tr("Ganancia final (-24 a +6 dB) protegida por el limitador de seguridad.","Final output trim (-24 to +6 dB) protected by the safety limiter.") :
+  k==15? tr("Origen del ping-pong: Izquierda primero, Derecha primero o Estereo Legacy.","Ping-pong entry: Left first, Right first, or independent Stereo legacy.") :
+  k==101? tr("Campo de Trayectoria: arrastra horizontal = Tiempo/Division; vertical = Feedback. Clic derecho resetea.","Trajectory Field: drag horizontal = Time/Division; vertical = Feedback. Right-click resets.") :
+  k==102? tr("Curva HP/LP y Cinta: arrastra los nodos izquierdo (HP) o derecho (LP); clic derecho resetea.","HP/LP & Tape curve: drag left (HP) or right (LP) handle; right-click resets.") :
+  k==103? tr("CLEAR vacia el bufer del eco al instante sin cortes.","CLEAR flushes the stereo delay buffer immediately.") :
+  k==104? tr("TEST dispara un pulso de 440 Hz en ping-pong (300 ms) para audicion rapida.","TEST fires a 440 Hz ping-pong burst (300 ms) for instant audition.") :
+  tr("Arrastra diales (Ctrl = fino, clic derecho = reset)  |  Arrastra el mapa de trayectoria para moldear el eco.","Drag dials (Ctrl = fine, right-click = reset)  |  Drag the trajectory map to sculpt the echo.");
+);
+function ptitle(k) (
+  k<0?tr("Personalizado","Custom"):
+  k<8?(k==0?"Vocal Slap":k==1?"Studio Quarter":k==2?"Dotted Glass":k==3?"Triplet Trails":k==4?"Tape Memory":k==5?"Dark Corridor":k==6?"Ocean Bounce":k==7?"Liminal Steps":"Custom"):
+  k<16?(k==8?"Ducked Lead":k==9?"Shoegaze Wall":k==10?"Drum Room Echo":k==11?"Aux Long Goodbye":k==12?"Silk Slap":k==13?"Dream Ping Pong":k==14?"Midnight Tape":k==15?"Cathedral Echo":"Custom"):
+  k<24?(k==16?"Broken Tape Memory":k==17?"Quiet Aux Trails":k==18?"True Ping Left":k==19?"True Ping Right":k==20?"Mono to Wide":k==21?"Soft Cross Stereo":k==22?"Stereo Original":k==23?"Ping Slap":"Custom"):
+  k<32?(k==24?"Crystal Eighth":k==25?"Crystal Dotted":k==26?"Crystal Triplet":k==27?"Crystal Quarter":k==28?"Crystal Half":k==29?"Crystal Aux":k==30?"Velvet Eighth":k==31?"Velvet Dotted":"Custom"):
+  k<40?(k==32?"Velvet Triplet":k==33?"Velvet Quarter":k==34?"Velvet Half":k==35?"Velvet Aux":k==36?"Cassette Eighth":k==37?"Cassette Dotted":k==38?"Cassette Triplet":k==39?"Cassette Quarter":"Custom"):
+  k<48?(k==40?"Cassette Half":k==41?"Cassette Aux":k==42?"Liminal Eighth":k==43?"Liminal Dotted":k==44?"Liminal Triplet":k==45?"Liminal Quarter":k==46?"Liminal Half":k==47?"Liminal Aux":"Custom"):
+  tr("Personalizado","Custom");
+);
+function div_label(v) (
+  v==0?"1/16":v==1?"1/8":v==2?"1/4":v==3?"1/2":v==4?"1/1":v==5?"1/8.":v==6?"1/8T":"1/4.";
+);
+function ui_value(k) local(v) (
+  v = slider(k);
+  k==15 ? (v < 0.5 ? tr("Izq 1ro","Left 1st") : v < 1.5 ? tr("Der 1ro","Right 1st") : tr("Estereo","Legacy")) :
+  k==2  ? (v < 0.5 ? tr("LIBRE","FREE") : "TEMPO") :
+  k==3  ? div_label(floor(v + 0.5)) :
+  (k==6 || k==7) && v >= 1000 ? (sprintf(#ui_val, "%.1fk", v * 0.001); #ui_val;) :
+  k==10 ? (sprintf(#ui_val, "%.2f Hz", v); #ui_val;) :
+  stepMem[k - 1] < 1 ? (sprintf(#ui_val, "%.1f %s", v, unit(k)); #ui_val;) :
+                       (sprintf(#ui_val, "%.0f %s", v, unit(k)); #ui_val;);
+);
+
+// --- Original ORBIT Signature Palette (Deep Cerulean Slate + Electric Sky Cyan + Celestial Violet) ---
+function ui_col(r, g, b, a) ( gfx_set(r, g, b, a); );
+function ui_ac(a)    ( gfx_set(0.38, 0.72, 0.96, a); ); // Exact original ORBIT sky cyan (L channel / primary)
+function ui_vio(a)   ( gfx_set(0.67, 0.58, 0.91, a); ); // Exact original ORBIT stereo violet (R channel / cross / tape)
+function ui_ice(a)   ( gfx_set(0.66, 0.88, 1.00, a); ); // Specular sky highlight
+function ui_prl(a)   ( gfx_set(0.90, 0.93, 0.98, a); ); // Crisp silver-white
+function ui_mut(a)   ( gfx_set(0.56, 0.63, 0.72, a); ); // Original ORBIT slate-blue muted text
+
+// --- Scaled Drawing Primitives ---
+function ui_box(x, y, w, h) ( gfx_rect(ui_ox + x * ui_s, ui_oy + y * ui_s, max(1, w * ui_s), max(1, h * ui_s)); );
+function ui_line(x, y, x2, y2) ( gfx_line(ui_ox + x * ui_s, ui_oy + y * ui_s, ui_ox + x2 * ui_s, ui_oy + y2 * ui_s, 1); );
+function ui_dot(x, y, r, f) ( gfx_circle(ui_ox + x * ui_s, ui_oy + y * ui_s, max(0.6, r * ui_s), f, 1); );
+function ui_tri(x1, y1, x2, y2, x3, y3) (
+  gfx_triangle(ui_ox + x1 * ui_s, ui_oy + y1 * ui_s, ui_ox + x2 * ui_s, ui_oy + y2 * ui_s, ui_ox + x3 * ui_s, ui_oy + y3 * ui_s);
+);
+function ui_border(x, y, w, h) (
+  ui_line(x, y, x + w, y);
+  ui_line(x + w, y, x + w, y + h);
+  ui_line(x + w, y + h, x, y + h);
+  ui_line(x, y + h, x, y);
+);
+function ui_panel(x, y, w, h, r, g, b) (
+  ui_col(r, g, b, 1); ui_box(x, y, w, h);
+  ui_col(r + 0.06, g + 0.08, b + 0.11, 0.65); ui_line(x + 1, y + 1, x + w - 1, y + 1);
+  ui_col(0.18, 0.23, 0.31, 0.95); ui_border(x, y, w, h);
+);
+function ui_well(x, y, w, h) (
+  ui_col(0.060, 0.080, 0.112, 1); ui_box(x, y, w, h);
+  ui_col(0.036, 0.050, 0.074, 0.9); ui_line(x + 1, y + 1, x + w - 1, y + 1);
+  ui_col(0.17, 0.22, 0.30, 0.90); ui_border(x, y, w, h);
+);
+function ui_txt(x, y, str, sz) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_x = ui_ox + x * ui_s; gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_txt_b(x, y, str, sz) (
+  gfx_setfont(2, "Arial", max(7, floor(sz * ui_s)), 'b');
+  gfx_x = ui_ox + x * ui_s; gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_center(x, y, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw * 0.5;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_center_mid(cx, cy, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + cx * ui_s - tw * 0.5;
+  gfx_y = ui_oy + cy * ui_s - th * 0.5;
+  gfx_drawstr(str);
+);
+function ui_center_b(x, y, str, sz) local(tw, th) (
+  gfx_setfont(2, "Arial", max(7, floor(sz * ui_s)), 'b');
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw * 0.5;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_right(x, y, str, sz) local(tw, th) (
+  gfx_setfont(1, "Arial", max(7, floor(sz * ui_s)));
+  gfx_measurestr(str, tw, th);
+  gfx_x = ui_ox + x * ui_s - tw;
+  gfx_y = ui_oy + y * ui_s;
+  gfx_drawstr(str);
+);
+function ui_hit(x, y, w, h) ( ui_mx >= x && ui_mx < x + w && ui_my >= y && ui_my < y + h; );
+
+// Signature ORBIT Buttons & Segmented Switches
+function ui_btn(x, y, w, h, str, sel, sz) local(over, bsz) (
+  over = ui_hit(x, y, w, h);
+  ui_col(0.115 + over * 0.04, 0.145 + over * 0.045, 0.192 + over * 0.05, 1);
+  ui_box(x, y, w, h);
+  sel ? (
+    ui_ac(0.22); ui_box(x, y, w, h);
+    ui_ac(0.75); ui_border(x, y, w, h);
+    ui_ac(1.0);  ui_box(x + 1, y + h - 2, w - 2, 2);
+  ) : (
+    ui_col(0.19 + over * 0.08, 0.24 + over * 0.08, 0.32 + over * 0.10, 0.92); ui_border(x, y, w, h);
+  );
+  sel ? ui_prl(1) : ui_ac(0.88 + over * 0.12);
+  bsz = sz > 0 ? sz : 11;
+  ui_center_mid(x + w * 0.5, y + h * 0.5, str, bsz);
+  ui_click && over;
+);
+function ui_seg(x, y, w, h, str, sel, sz, tone) local(over, bsz) (
+  over = ui_hit(x, y, w, h);
+  ui_col(0.088 + over * 0.035, 0.112 + over * 0.04, 0.155 + over * 0.045, 1);
+  ui_box(x, y, w, h);
+  sel ? (
+    tone == 1 ? (ui_vio(0.26); ui_box(x, y, w, h); ui_vio(1.0); ui_box(x, y + h - 2, w, 2);)
+              : (ui_ac(0.24);  ui_box(x, y, w, h); ui_ac(1.0);  ui_box(x, y + h - 2, w, 2););
+  );
+  ui_col(0.18, 0.23, 0.31, 0.92); ui_border(x, y, w, h);
+  sel ? ui_prl(1) : (tone == 1 ? ui_vio(0.76 + over * 0.22) : ui_ac(0.72 + over * 0.24));
+  bsz = sz > 0 ? sz : 10;
+  ui_center_mid(x + w * 0.5, y + h * 0.5, str, bsz);
+  ui_click && over;
+);
+
+// Parameter Automation Helpers
+function ui_change(k, v) local(lo, hi, st, q) (
+  lo = loMem[k - 1]; hi = hiMem[k - 1]; st = stepMem[k - 1];
+  q = clamp(lo + floor((v - lo) / st + 0.5) * st, lo, hi);
+  abs(q - slider(k)) > 0.00000001 ? (
+    slider(k) = q;
+    sliderchange(2^(k - 1));
+    slider_automate(2^(k - 1));
+    preset = -1;
+  );
+);
+function ui_end(k) ( slider_automate(2^(k - 1), 1); );
+function ui_once(k, v) ( snapshot(); ui_change(k, v); ui_end(k); );
+function ui_adjust(k, x, y, w, h) local(over, v, lo, hi) (
+  over = ui_hit(x, y, w, h);
+  lo = loMem[k - 1]; hi = hiMem[k - 1]; v = slider(k);
+  over ? ui_hover = k;
+  ui_click && over ? (snapshot(); ui_active = k; ui_y0 = ui_my; ui_v0 = v;);
+  ui_down && ui_active == k ? ui_change(k, ui_v0 + (ui_y0 - ui_my) * (hi - lo) / ((mouse_cap & 4) ? 850 : 170));
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+  over && mouse_wheel != 0 ? (
+    ui_once(k, v + (mouse_wheel > 0 ? 1 : -1) * stepMem[k - 1] * ((mouse_cap & 4) ? 1 : max(1, floor((hi - lo) / stepMem[k - 1] / 80))));
+    mouse_wheel = 0;
+  );
+);
+
+// Precision Sculpted ORBIT Dial (compact=0 hero 3-col, compact=1 4-col; tone=0 cyan, tone=1 violet)
+function ui_dial(k, x, y, w, h, compact, tone, dimmed) local(v, z, theta, j, segs, a0, a1, cx, cy, r, ra, over, act, e_i, alpha_m) (
+  over = ui_hit(x, y, w, h);
+  act = (ui_active == k);
+  v = slider(k);
+  z = clamp((v - loMem[k - 1]) / (hiMem[k - 1] - loMem[k - 1]), 0, 1);
+  cx = x + w * 0.5;
+  cy = y + (compact ? 58 : 62);
+  r  = compact ? 18.5 : 21.5;
+  ra = compact ? 24.5 : 28.5;
+  alpha_m = dimmed ? 0.42 : 1.0;
+
+  (over || act) ? (
+    tone == 1 ? ui_vio(0.11) : ui_ac(0.11);
+    ui_box(x + 2, y + 2, w - 4, h - 4);
+  );
+
+  (over || act) ? ui_prl(1) : ui_col(0.79, 0.83, 0.90, alpha_m);
+  ui_center(cx, y + 8, pname(k), compact ? 10 : 11);
+
+  // Subtle calibration ticks at min / center / max
+  ui_col(0.24, 0.30, 0.40, 0.85 * alpha_m);
+  ui_line(cx + sin(-2.356) * (ra + 2.5), cy - cos(-2.356) * (ra + 2.5), cx + sin(-2.356) * (ra + 5), cy - cos(-2.356) * (ra + 5));
+  ui_line(cx, cy - (ra + 2.5), cx, cy - (ra + 5));
+  ui_line(cx + sin(2.356) * (ra + 2.5), cy - cos(2.356) * (ra + 2.5), cx + sin(2.356) * (ra + 5), cy - cos(2.356) * (ra + 5));
+
+  // Track ring
+  segs = 30;
+  ui_col(0.16, 0.20, 0.28, 1);
+  j = 0;
+  loop(segs,
+    a0 = -2.356 + j * 4.712 / segs;
+    a1 = -2.356 + (j + 1) * 4.712 / segs;
+    ui_line(cx + sin(a0) * ra, cy - cos(a0) * ra, cx + sin(a1) * ra, cy - cos(a1) * ra);
+    ui_line(cx + sin(a0) * (ra + 1.0), cy - cos(a0) * (ra + 1.0), cx + sin(a1) * (ra + 1.0), cy - cos(a1) * (ra + 1.0));
+    j += 1;
+  );
+
+  // Active illuminated arc
+  z > 0.005 ? (
+    tone == 1 ? ui_vio(0.95 * alpha_m) : ui_ac(0.96 * alpha_m);
+    e_i = max(1, ceil(z * segs));
+    j = 0;
+    loop(e_i,
+      a0 = -2.356 + (j / segs) * 4.712;
+      a1 = -2.356 + min(z, (j + 1) / segs) * 4.712;
+      ui_line(cx + sin(a0) * ra, cy - cos(a0) * ra, cx + sin(a1) * ra, cy - cos(a1) * ra);
+      ui_line(cx + sin(a0) * (ra + 1.0), cy - cos(a0) * (ra + 1.0), cx + sin(a1) * (ra + 1.0), cy - cos(a1) * (ra + 1.0));
+      j += 1;
+    );
+  );
+
+  // Recessed cerulean-slate hardware cap
+  ui_col(0.028, 0.040, 0.062, 0.70); ui_dot(cx, cy + 2, r + 0.5, 1);
+  ui_col(0.078, 0.100, 0.142, 1);    ui_dot(cx, cy, r, 1);
+  ui_col(0.062, 0.082, 0.118, 1);    ui_dot(cx, cy, r - 3.5, 1);
+  ui_col(0.22 + (over || act) * 0.12, 0.28 + (over || act) * 0.12, 0.38 + (over || act) * 0.14, 1);
+  ui_dot(cx, cy, r, 0);
+
+  // Indicator needle + luminous tip
+  theta = -2.356 + z * 4.712;
+  tone == 1 ? ui_vio(alpha_m) : ui_ac(alpha_m);
+  ui_line(cx + sin(theta) * 6, cy - cos(theta) * 6, cx + sin(theta) * (r - 3.2), cy - cos(theta) * (r - 3.2));
+  ui_prl(0.92 * alpha_m);
+  ui_dot(cx + sin(theta) * (r - 3.2), cy - cos(theta) * (r - 3.2), 1.5, 1);
+
+  // Value readout
+  tone == 1 ? ui_vio((act ? 1.0 : 0.94) * alpha_m) : ui_ac((act ? 1.0 : 0.96) * alpha_m);
+  ui_center(cx, y + (compact ? 98 : 104), ui_value(k), compact ? 10 : 11);
+  ui_adjust(k, x, y, w, h);
+);
+
+// Meter with Peak-Hold Hairline
+function ui_meter_ph(x, y, w, label, v, mode) local(db, t, pk, p_db, p_t, tk) (
+  mode == 0 ? (
+    v >= vis_pk_in ? (vis_pk_in = v; vis_pk_in_t = 40;) : (vis_pk_in_t > 0 ? vis_pk_in_t -= 1 : vis_pk_in *= 0.94;);
+    pk = vis_pk_in;
+  ) : mode == 1 ? (
+    v >= vis_pk_wet ? (vis_pk_wet = v; vis_pk_wet_t = 40;) : (vis_pk_wet_t > 0 ? vis_pk_wet_t -= 1 : vis_pk_wet *= 0.94;);
+    pk = vis_pk_wet;
+  ) : (
+    v >= vis_pk_out ? (vis_pk_out = v; vis_pk_out_t = 40;) : (vis_pk_out_t > 0 ? vis_pk_out_t -= 1 : vis_pk_out *= 0.94;);
+    pk = vis_pk_out;
+  );
+
+  db = 20 * log(max(0.000000001, v)) / log(10);
+  t = clamp((db + 60) / 60, 0, 1);
+  p_db = 20 * log(max(0.000000001, pk)) / log(10);
+  p_t = clamp((p_db + 60) / 60, 0, 1);
+
+  ui_mut(1); ui_txt(x, y, label, 10);
+  db > -0.2 ? ui_col(1.0, 0.34, 0.26, 1) : (mode == 1 ? ui_vio(0.96) : ui_ac(0.96));
+  sprintf(#ui_m, "%.1f dB", db); ui_right(x + w, y, #ui_m, 10);
+
+  ui_well(x, y + 16, w, 9);
+  ui_col(0.21, 0.27, 0.36, 0.85);
+  tk = x + w * 0.25; ui_line(tk, y + 27, tk, y + 30);
+  tk = x + w * 0.50; ui_line(tk, y + 27, tk, y + 30);
+  tk = x + w * 0.75; ui_line(tk, y + 27, tk, y + 30);
+  tk = x + w * 0.90; ui_line(tk, y + 27, tk, y + 30);
+
+  t > 0.002 ? (
+    db > -0.2 ? ui_col(1.0, 0.32, 0.24, 0.95) : (mode == 1 ? ui_vio(0.92) : ui_ac(0.95));
+    ui_box(x + 1, y + 17, max(1, (w - 2) * t), 7);
+  );
+  p_t > 0.01 ? (
+    p_db > -0.2 ? ui_col(1.0, 0.44, 0.36, 1) : ui_prl(0.92);
+    ui_box(x + 1 + (w - 3) * p_t, y + 17, 1.5, 7);
+  );
+);
+
+// Horizontal Master Fader (Mix / Output)
+function ui_fader(k, x, y, w, is_out) local(v, z, over, tx, zx) (
+  v = slider(k);
+  z = clamp((v - loMem[k - 1]) / (hiMem[k - 1] - loMem[k - 1]), 0, 1);
+  over = ui_hit(x - 6, y - 2, w + 12, 36);
+  over ? ui_hover = k;
+
+  ui_col(0.76, 0.81, 0.89, 1); ui_txt(x, y, pname(k), 10);
+  is_out ? ui_ac(1) : ui_vio(1);
+  ui_right(x + w, y, ui_value(k), 10);
+
+  ui_well(x, y + 17, w, 6);
+  is_out ? (
+    zx = x + w * (24 / 30);
+    ui_col(0.30, 0.38, 0.50, 0.9); ui_line(zx, y + 13, zx, y + 27);
+  );
+
+  is_out ? ui_ac(0.88) : ui_vio(0.88);
+  ui_box(x + 1, y + 18, max(1, (w - 2) * z), 4);
+
+  tx = x + z * w;
+  ui_col(0.028, 0.040, 0.062, 0.72); ui_box(tx - 5.5, y + 12.5, 12, 17);
+  ui_col(0.13 + over * 0.045, 0.165 + over * 0.05, 0.225 + over * 0.055, 1); ui_box(tx - 5.5, y + 11.5, 11, 16);
+  is_out ? ui_ac(0.68 + over * 0.30) : ui_vio(0.68 + over * 0.30);
+  ui_border(tx - 5.5, y + 11.5, 11, 16);
+  ui_prl(0.95); ui_line(tx, y + 14.5, tx, y + 24.5);
+
+  ui_click && over ? (snapshot(); ui_active = k;);
+  ui_down && ui_active == k ? ui_change(k, loMem[k - 1] + clamp((ui_mx - x) / w, 0, 1) * (hiMem[k - 1] - loMem[k - 1]));
+  ui_rclick && over ? ui_once(k, def[k - 1]);
+);
+
+// Compare / Randomize
+function ui_store() local(i) ( i = 0; loop(15, ui_compare[i] = slider(i + 1); i += 1;); ui_cp = preset; ui_cv = 1; );
+function ui_swap() local(i, t) (
+  ui_cv ? (
+    snapshot();
+    i = 0; loop(15, t = slider(i + 1); slider(i + 1) = ui_compare[i]; ui_compare[i] = t; i += 1;);
+    t = preset; preset = ui_cp; ui_cp = t;
+    sliderchange(-1);
+  ) : ui_store();
+);
+function ui_random() local(i, k, lo, hi, v) (
+  snapshot();
+  i = 0;
+  loop(4,
+    k = ui_rand[i]; lo = loMem[k - 1]; hi = hiMem[k - 1];
+    v = clamp(slider(k) + (rand(1) - 0.5) * 0.18 * (hi - lo), lo, hi);
+    ui_change(k, v); ui_end(k);
+    i += 1;
+  );
+  sliderchange(-1);
+);
+
+// =========================================================================
+// CENTERPIECE: STEREO TRAJECTORY & ECHO FIELD
+// Viewport: x=30..534 (w=504), y=104..424 (h=320)
+// Shows L (Cyan) & R (Violet) ping-pong bounce trajectory, real-time ducking,
+// quadrature motion shimmer, live wet energy halos, and direct drag control.
+// =========================================================================
+function draw_trajectory_stage(vx, vy, vw, vh) local(
+  y_top, y_bot, cy, max_amp, padL, padR, spanW, dt, cr, fb, tap_n, i, x, prev_x,
+  a, l, r, prev_l, prev_r, amp_h, duck_sc, wet_boost, mod_px,
+  l_y, r_y, prev_ly, prev_ry, dom_y, prev_dom_y,
+  mx_t, px_t, py_t, over_field, over_clr, over_tst,
+  sr_eff, beat_ms, duck_db, lim_db, w_sc, tape_k
+) (
+  ui_well(vx, vy, vw, vh);
+  sr_eff = max(8000, or_sr);
+  dt = max(0, timeS / sr_eff * 1000);
+  dt <= 0 ? dt = slider2 >= 0.5 ? (60000 / max(20, tempo)) * division8(floor(slider3)) : slider1;
+  cr = slider5 * 0.01;
+  fb = slider4 * 0.01;
+  tape_k = slider11 * 0.01;
+  duck_sc = clamp(duck, 0.25, 1.0);
+  wet_boost = clamp(meterWet * 1.4, 0, 1);
+  w_sc = clamp(slider12 / 100, 0.15, 1.35);
+
+  // Subtle ambient telemetry header strip inside well (y: vy..vy+44)
+  ui_col(0.076, 0.100, 0.142, 1); ui_box(vx + 1, vy + 1, vw - 2, 42);
+  ui_col(0.17, 0.22, 0.31, 0.85); ui_line(vx + 1, vy + 43, vx + vw - 1, vy + 43);
+
+  // Live Delay Interval Readout
+  ui_mut(0.90); ui_txt(vx + 12, vy + 6, tr("INTERVALO","INTERVAL"), 8);
+  slider2 >= 0.5 ? (
+    sprintf(#t_disp, "%s  (%.0f ms)", div_label(floor(slider3 + 0.5)), dt);
+    ui_ac(1); ui_txt_b(vx + 12, vy + 19, #t_disp, 14);
+  ) : (
+    sprintf(#t_disp, "%.0f ms", dt);
+    ui_ac(1); ui_txt_b(vx + 12, vy + 19, #t_disp, 15);
+  );
+
+  // Live Ducking GR Readout
+  duck_db = 20 * log(max(0.000001, duck)) / log(10);
+  ui_mut(0.90); ui_txt(vx + 158, vy + 6, "DUCK", 8);
+  duck_db < -0.5 ? ui_vio(1) : ui_ac(0.85);
+  sprintf(#d_disp, "%.1f dB", duck_db); ui_txt_b(vx + 158, vy + 20, #d_disp, 12);
+
+  // Live Safety Limiter Pill
+  lim_db = 20 * log(max(0.000001, or_lim)) / log(10);
+  ui_mut(0.90); ui_txt(vx + 234, vy + 6, tr("LIMITADOR","LIMITER"), 8);
+  lim_db < -0.3 ? (
+    ui_col(1.0, 0.36, 0.28, 1);
+    sprintf(#l_disp, "%.1f dB", lim_db);
+  ) : (
+    ui_ac(0.88);
+    sprintf(#l_disp, "SAFE");
+  );
+  ui_txt_b(vx + 234, vy + 20, #l_disp, 12);
+
+  // CLEAR & TEST action buttons directly inside telemetry bar
+  over_clr = ui_hit(vx + vw - 150, vy + 8, 68, 26);
+  over_clr ? ui_hover = 103;
+  ui_btn(vx + vw - 150, vy + 8, 68, 26, tr("LIMPIAR","CLEAR"), 0, 10) ? or_reset = 1;
+
+  over_tst = ui_hit(vx + vw - 76, vy + 8, 66, 26);
+  over_tst ? ui_hover = 104;
+  ui_btn(vx + vw - 76, vy + 8, 66, 26, "TEST", or_test_left > 0, 10) ? (
+    snapshot();
+    slider1=300; slider2=0; slider4=42; slider5=100; slider6=50; slider7=16000;
+    slider8=0; slider9=0; slider11=0; slider12=100; slider13=55; slider14=-12; slider15=0;
+    sliderchange(-1); preset=-1; or_test_request=1;
+  );
+
+  // --- STEREO TRAJECTORY FIELD (y: vy+64 .. vy+vh-26, safely padded from telemetry & labels) ---
+  y_top = vy + 64;
+  y_bot = vy + vh - 26;
+  cy = (y_top + y_bot) * 0.5;
+  max_amp = (y_bot - y_top) * 0.5 - 14;
+  amp_h = max_amp * clamp(0.55 + 0.45 * (w_sc / 1.35), 0.45, 1.0);
+  padL = vx + 46;
+  padR = vx + vw - 22;
+  spanW = padR - padL;
+
+  // Dual subtle hemisphere atmosphere glow (Cyan top = L, Violet bottom = R)
+  ui_ac(0.035 + wet_boost * 0.035);  ui_box(vx + 2, vy + 44, vw - 4, cy - (vy + 44));
+  ui_vio(0.035 + wet_boost * 0.035); ui_box(vx + 2, cy, vw - 4, (vy + vh - 24) - cy);
+
+  // Horizontal stereo amplitude reference lanes (always inside safe plot bounds)
+  ui_col(0.16, 0.22, 0.30, 0.45);
+  ui_line(vx + 10, cy - max_amp, vx + vw - 10, cy - max_amp);
+  ui_line(vx + 10, cy - max_amp * 0.5, vx + vw - 10, cy - max_amp * 0.5);
+  ui_line(vx + 10, cy + max_amp * 0.5, vx + vw - 10, cy + max_amp * 0.5);
+  ui_line(vx + 10, cy + max_amp, vx + vw - 10, cy + max_amp);
+
+  // Glowing center stereo horizon line
+  ui_ac(0.32); ui_line(vx + 10, cy, vx + vw - 10, cy);
+  ui_ac(0.92);
+  ui_txt_b(vx + 12, y_top + 2, "L", 11);
+  ui_vio(0.92);
+  ui_txt_b(vx + 12, y_bot - 14, "R", 11);
+
+  // Subtle vertical tap time grid (8 echo columns)
+  tap_n = 8;
+  i = 0;
+  loop(tap_n,
+    x = padL + (i / (tap_n - 1)) * spanW;
+    ui_col(0.16, 0.21, 0.30, 0.42);
+    ui_line(x, y_top, x, y_bot);
+    i += 1;
+  );
+
+  // Source pulse origin node on left edge
+  ui_prl(0.25 + meterIn * 0.65); ui_dot(vx + 26, cy, 5 + meterIn * 5.5, 1);
+  ui_prl(0.90); ui_dot(vx + 26, cy, 2.5, 1);
+
+  // Advance smooth travelling photon pulse along echo trajectory
+  vis_pulse = wrap(vis_pulse + clamp(18 / max(30, dt), 0.015, 0.22), 1);
+
+  // Render 8 Stereo Echo Taps + Ping-Pong Trajectory Ribbons
+  i = 0;
+  loop(tap_n,
+    x = padL + (i / (tap_n - 1)) * spanW;
+    a = (i == 0) ? 1.0 : (fb ^ i);
+    // Exact stereo distribution matching DSP crossfeed + Ping Start (l and r stay within [0, 1])
+    l = a * (1 + (slider15 >= 1.5 ? 0 : (slider15 < 0.5 ? 1 : -1) * cr) * ((1 - 2 * cr) ^ i)) * 0.5;
+    r = a - l;
+
+    // Quadrature LFO visual modulation shimmer when Motion > 0, strictly clamped inside field
+    mod_px = clamp(slider9, 0, 15) * 0.42;
+    l_y = clamp(cy - l * duck_sc * amp_h + sin(2 * $pi * or_phase + i * 0.55) * mod_px * (0.25 + 0.75 * l), y_top + 10, cy);
+    r_y = clamp(cy + r * duck_sc * amp_h + cos(2 * $pi * or_phase + i * 0.55) * mod_px * (0.25 + 0.75 * r), cy, y_bot - 10);
+
+    // Dominant stereo trajectory point (bounces cleanly from orb center to orb center in ping-pong)
+    dom_y = clamp(cy - (l - r) * duck_sc * amp_h, y_top + 10, y_bot - 10);
+
+    // Draw trajectory ribbon connecting previous tap to current tap
+    i == 0 ? (
+      l > 0.015 ? (ui_ac(0.42);  ui_line(vx + 26, cy, x, l_y););
+      r > 0.015 ? (ui_vio(0.42); ui_line(vx + 26, cy, x, r_y););
+    ) : (
+      // Crossed ping-pong energy arc when Cross > 15% and not Stereo legacy
+      (cr > 0.15 && slider15 < 1.5) ? (
+        ui_col(0.38 + 0.29 * (i & 1), 0.72 - 0.14 * (i & 1), 0.96 - 0.05 * (i & 1), 0.26 + a * 0.46);
+        ui_line(prev_x, prev_dom_y, x, dom_y);
+        // Travelling ping-pong signal bead along each active segment
+        a > 0.06 ? (
+          px_t = prev_x + (x - prev_x) * vis_pulse;
+          py_t = prev_dom_y + (dom_y - prev_dom_y) * vis_pulse;
+          ui_prl(0.35 + a * 0.55);
+          ui_dot(px_t, py_t, 1.5 + a * 1.4, 1);
+        );
+      ) : (
+        // Parallel dual-channel envelope ribbon
+        ui_ac(0.18 + l * 0.45);  ui_line(prev_x, prev_ly, x, l_y);
+        ui_vio(0.18 + r * 0.45); ui_line(prev_x, prev_ry, x, r_y);
+      );
+    );
+
+    // Vertical energy stems + Luminous L (Cyan) & R (Violet) Echo Orbs
+    l > 0.015 ? (
+      ui_ac(0.28 + l * 0.55); ui_line(x, cy, x, l_y);
+      ui_ac(0.15 + l * 0.16 + wet_boost * 0.10); ui_dot(x, l_y, 4.5 + l * 7.5, 1);
+      tape_k > 0.15 ? (ui_vio(tape_k * 0.35 * l); ui_dot(x, l_y, 3.8 + l * 5.2, 0););
+      ui_ac(0.85 + l * 0.15); ui_dot(x, l_y, 2.4 + l * 4.4, 1);
+      ui_prl(0.45 + l * 0.50); ui_dot(x, l_y, 1.1 + l * 1.6, 1);
+    );
+    r > 0.015 ? (
+      ui_vio(0.28 + r * 0.55); ui_line(x, cy, x, r_y);
+      ui_vio(0.15 + r * 0.16 + wet_boost * 0.10); ui_dot(x, r_y, 4.5 + r * 7.5, 1);
+      ui_vio(0.85 + r * 0.15); ui_dot(x, r_y, 2.4 + r * 4.4, 1);
+      ui_prl(0.45 + r * 0.50); ui_dot(x, r_y, 1.1 + r * 1.6, 1);
+    );
+
+    // Echo timestamp label along bottom axis
+    ui_mut(i == 0 ? 0.98 : 0.72);
+    (i + 1) * dt >= 1000 ? sprintf(#tap_t, "%.1fs", (i + 1) * dt * 0.001) : sprintf(#tap_t, "%.0fms", (i + 1) * dt);
+    ui_center(x, vy + vh - 19, #tap_t, 9);
+
+    prev_x = x; prev_l = l; prev_r = r; prev_ly = l_y; prev_ry = r_y; prev_dom_y = dom_y;
+    i += 1;
+  );
+
+  // Direct Drag Interaction on Echo Trajectory Field
+  over_field = ui_hit(vx + 6, vy + 46, vw - 12, vh - 52);
+  over_field ? ui_hover = 101;
+  ui_click && over_field ? (
+    snapshot();
+    ui_active = 99;
+    ui_x0 = ui_mx; ui_y0 = ui_my;
+    ui_v0 = slider2 >= 0.5 ? slider3 : slider1;
+    ui_v1 = slider4;
+  );
+  ui_down && ui_active == 99 ? (
+    slider2 >= 0.5 ? (
+      ui_change(3, ui_v0 + (ui_mx - ui_x0) / 36);
+    ) : (
+      ui_change(1, ui_v0 + (ui_mx - ui_x0) * ((mouse_cap & 4) ? 1.5 : 7.0));
+    );
+    ui_change(4, ui_v1 + (ui_y0 - ui_my) * ((mouse_cap & 4) ? 0.12 : 0.45));
+  );
+  ui_rclick && over_field ? (
+    snapshot();
+    slider2 >= 0.5 ? ui_change(3, def[2]) : ui_change(1, def[0]);
+    ui_change(4, def[3]);
+    ui_end(slider2 >= 0.5 ? 3 : 1); ui_end(4);
+  );
+
+  // Subtle corner legend inside Trajectory Field
+  ui_ac(0.90); ui_dot(vx + 46, vy + 55, 2.5, 1);
+  ui_mut(0.88); ui_txt(vx + 53, vy + 50, tr("IZQ","LEFT"), 8);
+  ui_vio(0.90); ui_dot(vx + 92, vy + 55, 2.5, 1);
+  ui_mut(0.88); ui_txt(vx + 99, vy + 50, tr("DER","RIGHT"), 8);
+  ui_mut(0.75); ui_right(vx + vw - 12, vy + 50, tr("Arrastra: Tiempo / Feedback","Drag: Time / Feedback"), 8);
+);
+
+// =========================================================================
+// LOWER LEFT DUAL ANALYZER:
+// (A) Interactive HP/LP + Tape Curve  |  (B) Live Duck Ribbon + Motion Orbit
+// Viewport: x=30..534 (w=504), y=434..558 (h=124)
+// =========================================================================
+function draw_dual_scope(fx, fy, fw, fh) local(
+  cw, dw, j, t, fhz, hp_x, lp_x, resp, px, py, lx, ly, tape_k,
+  over_f, over_hp, over_lp,
+  dx, dy, idx, dval, prev_dx, prev_dy,
+  ox, oy, orad, lfo_x, lfo_y, w_ang, a0, a1
+) (
+  // Record live ducking envelope into rolling 64-sample UI trace
+  vis_duck_buf[vis_duck_wr] = clamp(duck, 0, 1);
+  vis_duck_wr = (vis_duck_wr + 1) % 64;
+
+  cw = 294;
+  dw = fw - cw - 10;
+
+  // --- (A) FEEDBACK TONE & TAPE SATURATION CURVE ---
+  ui_well(fx, fy, cw, fh);
+  tape_k = slider11 * 0.01;
+  hp_x = fx + 12 + (cw - 24) * clamp(log(slider6 / 20) / log(1000), 0, 1);
+  lp_x = fx + 12 + (cw - 24) * clamp(log(slider7 / 20) / log(1000), 0, 1);
+
+  // Log-frequency reference lines (100Hz, 1kHz, 10kHz)
+  ui_col(0.16, 0.21, 0.30, 0.65);
+  px = fx + 12 + (cw - 24) * (log(100 / 20) / log(1000));   ui_line(px, fy + 22, px, fy + fh - 12);
+  px = fx + 12 + (cw - 24) * (log(1000 / 20) / log(1000));  ui_line(px, fy + 22, px, fy + fh - 12);
+  px = fx + 12 + (cw - 24) * (log(10000 / 20) / log(1000)); ui_line(px, fy + 22, px, fy + fh - 12);
+
+  // 1-pole HP + LP curve with Tape harmonic aura
+  j = 0;
+  loop(60,
+    t = j / 59;
+    fhz = 20 * exp(t * log(1000));
+    resp = (fhz / sqrt(fhz * fhz + slider6 * slider6)) * (slider7 / sqrt(fhz * fhz + slider7 * slider7));
+    px = fx + 12 + t * (cw - 24);
+    py = fy + fh - 14 - resp * (fh - 46);
+    j > 0 ? (
+      ui_ac(0.16);
+      ui_tri(lx, fy + fh - 14, lx, ly, px, py);
+      ui_tri(lx, fy + fh - 14, px, py, px, fy + fh - 14);
+      tape_k > 0.04 ? (
+        ui_vio(tape_k * 0.28);
+        ui_line(lx, ly - tape_k * 4 * sin(j * 0.35 + or_phase * 6.28), px, py - tape_k * 4 * sin((j + 1) * 0.35 + or_phase * 6.28));
+      );
+      ui_ac(0.95);
+      ui_line(lx, ly, px, py);
+    );
+    lx = px; ly = py;
+    j += 1;
+  );
+
+  // Draggable HP (slider6) & LP (slider7) Handles
+  over_hp = abs(ui_mx - hp_x) < 12 && ui_my >= fy && ui_my < fy + fh;
+  over_lp = abs(ui_mx - lp_x) < 12 && ui_my >= fy && ui_my < fy + fh;
+  over_f  = ui_hit(fx, fy, cw, fh);
+  over_f ? ui_hover = over_hp ? 6 : over_lp ? 7 : 102;
+
+  ui_click && over_f ? (
+    snapshot();
+    ui_active = (abs(ui_mx - hp_x) <= abs(ui_mx - lp_x)) ? 98 : 97;
+  );
+  ui_rclick && over_f ? (
+    (abs(ui_mx - hp_x) <= abs(ui_mx - lp_x)) ? ui_once(6, def[5]) : ui_once(7, def[6]);
+  );
+  ui_down && ui_active == 98 ? (
+    t = clamp((ui_mx - (fx + 12)) / (cw - 24), 0, 1);
+    ui_change(6, 20 * exp(t * log(1000)));
+  );
+  ui_down && ui_active == 97 ? (
+    t = clamp((ui_mx - (fx + 12)) / (cw - 24), 0, 1);
+    ui_change(7, 20 * exp(t * log(1000)));
+  );
+
+  ui_ac(0.95); ui_line(hp_x, fy + 24, hp_x, fy + fh - 14);
+  ui_col(0.060, 0.080, 0.112, 1); ui_dot(hp_x, fy + 44, 4.5, 1);
+  ui_prl(over_hp || ui_active == 98 ? 1 : 0.88); ui_dot(hp_x, fy + 44, 4.5, 0);
+
+  ui_vio(0.95); ui_line(lp_x, fy + 24, lp_x, fy + fh - 14);
+  ui_col(0.060, 0.080, 0.112, 1); ui_dot(lp_x, fy + 44, 4.5, 1);
+  ui_vio(over_lp || ui_active == 97 ? 1 : 0.88); ui_dot(lp_x, fy + 44, 4.5, 0);
+
+  ui_mut(0.94);
+  sprintf(#flt_s, "HP %s  |  LP %s", ui_value(6), ui_value(7));
+  ui_txt(fx + 10, fy + 7, #flt_s, 9);
+  sprintf(#tap_s, tr("CINTA %.0f%%","TAPE %.0f%%"), slider11);
+  tape_k > 0.05 ? ui_vio(0.95) : ui_mut(0.75);
+  ui_right(fx + cw - 10, fy + 7, #tap_s, 9);
+
+  // --- (B) LIVE DUCKING RIBBON & QUADRATURE MOTION ORBIT ---
+  ui_well(fx + cw + 10, fy, dw, fh);
+  dx = fx + cw + 10;
+
+  // Top half: Scrolling Ducking Gain Reduction Ribbon (h=52)
+  ui_mut(0.92); ui_txt(dx + 10, fy + 7, tr("ENVOLVENTE DUCK","DUCK ENVELOPE"), 8);
+  ui_col(0.16, 0.21, 0.30, 0.65); ui_line(dx + 8, fy + 22, dx + dw - 8, fy + 22);
+  j = 0;
+  loop(64,
+    idx = (vis_duck_wr + j) % 64;
+    dval = vis_duck_buf[idx];
+    px = dx + 8 + (j / 63) * (dw - 16);
+    py = fy + 22 + (1 - dval) * 32;
+    j > 0 ? (
+      ui_vio(0.22);
+      ui_tri(prev_dx, fy + 22, prev_dx, prev_dy, px, py);
+      ui_tri(prev_dx, fy + 22, px, py, px, fy + 22);
+      ui_vio(0.92);
+      ui_line(prev_dx, prev_dy, px, py);
+    );
+    prev_dx = px; prev_dy = py;
+    j += 1;
+  );
+
+  // Horizontal divider inside Scope B
+  ui_col(0.17, 0.22, 0.31, 0.90); ui_line(dx + 8, fy + 60, dx + dw - 8, fy + 60);
+
+  // Bottom half: Live Quadrature LFO Orbit (left) + Stereo Width Fan (right)
+  ox = dx + 46; oy = fy + 92; orad = 21;
+  ui_col(0.16, 0.22, 0.31, 0.85); ui_dot(ox, oy, orad, 0);
+  ui_col(0.16, 0.22, 0.31, 0.45);
+  ui_line(ox - orad, oy, ox + orad, oy);
+  ui_line(ox, oy - orad, ox, oy + orad);
+  lfo_x = ox + sin(2 * $pi * or_phase) * orad * clamp(slider9 / 15, 0.15, 1);
+  lfo_y = oy - cos(2 * $pi * or_phase) * orad * clamp(slider9 / 15, 0.15, 1);
+  ui_ac(0.55); ui_line(ox, oy, lfo_x, lfo_y);
+  ui_ac(0.98); ui_dot(lfo_x, lfo_y, 3.0, 1);
+  ui_vio(0.95); ui_dot(ox - (lfo_x - ox), oy - (lfo_y - oy), 2.2, 1);
+  ui_mut(0.88); ui_center(ox, fy + 63, "LFO", 8);
+
+  // Stereo Width Fan Gauge
+  ox = dx + dw - 54; oy = fy + 111; orad = 28;
+  ui_mut(0.88); ui_center(ox, fy + 63, tr("ANCHURA","WIDTH"), 8);
+  ui_col(0.18, 0.23, 0.32, 0.85);
+  j = 0;
+  loop(14,
+    a0 = -1.25 + j * 2.5 / 14;
+    a1 = -1.25 + (j + 1) * 2.5 / 14;
+    ui_line(ox + sin(a0) * orad, oy - cos(a0) * orad, ox + sin(a1) * orad, oy - cos(a1) * orad);
+    j += 1;
+  );
+  w_ang = clamp(slider12 / 150, 0, 1) * 1.25;
+  w_ang > 0.02 ? (
+    ui_ac(0.22);
+    ui_tri(ox, oy, ox - sin(w_ang) * orad, oy - cos(w_ang) * orad, ox + sin(w_ang) * orad, oy - cos(w_ang) * orad);
+    ui_ac(0.96);  ui_line(ox, oy, ox - sin(w_ang) * orad, oy - cos(w_ang) * orad);
+    ui_vio(0.96); ui_line(ox, oy, ox + sin(w_ang) * orad, oy - cos(w_ang) * orad);
+  ) : (
+    ui_ac(0.95); ui_line(ox, oy, ox, oy - orad);
+  );
+  ui_prl(0.95); sprintf(#ws_v, "%.0f%%", slider12); ui_center(ox, oy - 11, #ws_v, 9);
+);
+
+// =========================================================================
+// CLEAN BILINGUAL QUICK MANUAL OVERLAY (renders in Left Stage when ? is on)
+// =========================================================================
+function draw_manual_panel(vx, vy, vw, vh) (
+  ui_well(vx, vy, vw, vh);
+  ui_seg(vx + 12, vy + 12, 156, 26, tr("1. INICIO","1. OVERVIEW"), ui_man_page == 0, 10, 0) ? ui_man_page = 0;
+  ui_seg(vx + 174, vy + 12, 156, 26, tr("2. CONTROLES","2. CONTROLS"), ui_man_page == 1, 10, 0) ? ui_man_page = 1;
+  ui_seg(vx + 336, vy + 12, 156, 26, tr("3. ATAJOS / INFO","3. SHORTCUTS"), ui_man_page == 2, 10, 0) ? ui_man_page = 2;
+
+  ui_man_page == 0 ? (
+    ui_ac(1); ui_txt_b(vx + 18, vy + 54, tr("ORBIT v2.1 - Delay Estereo y Movimiento en Cuadratura","ORBIT v2.1 - Stereo Delay & Quadrature Motion"), 13);
+    ui_prl(0.90);
+    ui_txt(vx + 18, vy + 84,  tr("- Motor estereo independiente L/R con Ping-Pong real y modo Legacy.", "- Independent L/R stereo engine with true Ping-Pong & Legacy mode."), 11);
+    ui_txt(vx + 18, vy + 108, tr("- El Campo de Trayectoria dibuja los 8 ecos en cian (IZQ) y violeta (DER),", "- The Trajectory Field renders 8 echoes in cyan (LEFT) and violet (RIGHT),"), 11);
+    ui_txt(vx + 26, vy + 125, tr("reaccionando al cruce, feedback, ducking y modulacion LFO en vivo.", "reacting live to crossfeed, feedback, ducking, and LFO motion."), 11);
+    ui_txt(vx + 18, vy + 152, tr("- Arrastra el mapa horizontalmente para Tiempo/Division y vertical = Feedback.", "- Drag the map horizontally for Time/Division and vertically for Feedback."), 11);
+    ui_txt(vx + 18, vy + 178, tr("- Curva inferior interactiva: arrastra nodos HP/LP y vigila la envolvente Duck.", "- Interactive lower curve: drag HP/LP nodes and monitor the Duck ribbon."), 11);
+    ui_txt(vx + 18, vy + 204, tr("- 48 presets organizados en 6 familias: Original, Motion, Crystal, Velvet...", "- 48 presets across 6 families: Original, Motion, Crystal, Velvet..."), 11);
+    ui_mut(0.95);
+    ui_txt(vx + 18, vy + 244, tr("Flujo de senal:", "Signal flow:"), 11);
+    ui_prl(0.84);
+    ui_txt(vx + 18, vy + 264, tr("Entrada -> Steer Ping -> Linea L/R + LFO -> LP/Cinta/Cross -> HP -> Duck -> M/S -> Lim", "Input -> Ping Steer -> L/R Lines + LFO -> LP/Tape/Cross -> HP -> Duck -> M/S -> Lim"), 10);
+    ui_vio(0.95);
+    ui_txt(vx + 18, vy + 308, tr("Pulsa ? otra vez o Esc en cualquier momento para volver al visor en vivo.", "Click ? again or press Esc anytime to return to the live display."), 11);
+  ) : ui_man_page == 1 ? (
+    ui_ac(1); ui_txt_b(vx + 18, vy + 54, tr("TODOS LOS 15 CONTROLES VISIBLES SIN PESTANAS","ALL 15 CONTROLS VISIBLE WITHOUT TAB SWITCHING"), 12);
+    ui_vio(0.96); ui_txt_b(vx + 18, vy + 84, tr("BARRA SUPERIOR DERECHA - SINCRONIA Y PING","TOP RIGHT STRIP - SYNC & PING ROUTING"), 11);
+    ui_prl(0.88); ui_txt(vx + 18, vy + 102, tr("Sincro (Libre/Tempo)  |  Division (1/16..1/4.)  |  Inicio Ping (Izq/Der/Estereo)", "Sync (Free/Tempo)  |  Division (1/16..1/4.)  |  Ping Start (L/R/Legacy)"), 10);
+    ui_vio(0.96); ui_txt_b(vx + 18, vy + 132, tr("FILA 1 - MOTOR DE ECO","ROW 1 - ECHO ENGINE"), 11);
+    ui_prl(0.88); ui_txt(vx + 18, vy + 150, tr("Tiempo (20-4000 ms)  |  Feedback (0-85%)  |  Cruce (0% Dual a 100% Ping-Pong)", "Time (20-4000 ms)  |  Feedback (0-85%)  |  Cross (0% Dual to 100% Ping-Pong)"), 10);
+    ui_vio(0.96); ui_txt_b(vx + 18, vy + 180, tr("FILA 2 - TONO, CINTA Y DUCKING","ROW 2 - TONE, TAPE & DUCKING"), 11);
+    ui_prl(0.88); ui_txt(vx + 18, vy + 198, tr("Pasa Altos (20-2k Hz)  |  Pasa Bajos (500-18k Hz)  |  Cinta  |  Ducking", "High Pass (20-2k Hz)  |  Low Pass (500-18k Hz)  |  Tape  |  Duck"), 10);
+    ui_vio(0.96); ui_txt_b(vx + 18, vy + 228, tr("FILA 3 - MOVIMIENTO Y ESPACIO","ROW 3 - STEREO MOTION & SPACE"), 11);
+    ui_prl(0.88); ui_txt(vx + 18, vy + 246, tr("Movimiento (0-15 ms LFO cuadratura)  |  Velocidad (0.05-5 Hz)  |  Anchura (0-150%)", "Motion (0-15 ms quadrature LFO)  |  Rate (0.05-5 Hz)  |  Width (0-150%)"), 10);
+    ui_vio(0.96); ui_txt_b(vx + 18, vy + 276, tr("BARRA INFERIOR - MASTER","BOTTOM BAR - MASTER"), 11);
+    ui_prl(0.88); ui_txt(vx + 18, vy + 294, tr("Medidores IN / WET / OUT con pico  |  Mezcla (100% en Aux)  |  Salida (-24..+6 dB)", "IN / WET / OUT peak-hold meters  |  Mix (100% for Aux)  |  Output (-24..+6 dB)"), 10);
+  ) : (
+    ui_ac(1); ui_txt_b(vx + 18, vy + 54, tr("ATAJOS, UTILIDADES Y TELEMETRIA","SHORTCUTS, UTILITIES & TELEMETRY"), 13);
+    ui_prl(0.90);
+    ui_txt(vx + 18, vy + 84,  tr("- Arrastra diales en vertical; Ctrl = ajuste fino; rueda = pasos; clic der. = reset.", "- Drag dials vertically; Ctrl = fine mode; mouse wheel = steps; right-click = reset."), 11);
+    ui_txt(vx + 18, vy + 108, tr("- MEM A guarda referencia; A/B compara; UNDO deshace; VARIAR muta 4 macros.", "- STORE A saves state; A/B swaps; UNDO reverts; VARY mutates 4 core macros."), 11);
+    ui_txt(vx + 18, vy + 132, tr("- LIMPIAR (CLEAR) vacia el bufer; TEST envia un pulso 440 Hz en ping-pong.", "- CLEAR flushes delay lines; TEST sends a 440 Hz ping-pong audition burst."), 11);
+    ui_txt(vx + 18, vy + 156, tr("- Ping-Pong real: sube Cruce al 100% y elige Izq 1ro o Der 1ro.", "- True Ping-Pong: set Cross to 100% and pick Left 1st or Right 1st."), 11);
+    ui_txt(vx + 18, vy + 180, tr("- Limitador de seguridad integrado a -0.9 dBFS para evitar sobresaltos.", "- Built-in safety limiter at -0.9 dBFS prevents harsh clipping."), 11);
+    ui_mut(0.95);
+    sprintf(#m_tel, "SR: %.0f Hz   |   BPM: %.1f   |   Ring: %.0f   |   Invalid: %.0f", srate, tempo, or_write_idx, or_bad);
+    ui_txt(vx + 18, vy + 236, #m_tel, 11);
+    sprintf(#m_tel2, "Duck: %.1f dB   |   Safe Limiter: %.1f dB", 20 * log(max(0.000001, duck)) / log(10), 20 * log(max(0.000001, or_lim)) / log(10));
+    ui_ac(0.95); ui_txt(vx + 18, vy + 260, #m_tel2, 11);
+  );
+
+  ui_btn(vx + 18, vy + vh - 44, 174, 30, native ? tr("OCULTAR PARAMS HOST","HIDE HOST PARAMS") : tr("PARAMS DEL HOST","HOST PARAMS"), native, 10) ? (
+    native = !native; slider_show(-1, native);
+  );
+  ui_btn(vx + vw - 152, vy + vh - 44, 134, 30, tr("CERRAR MANUAL","CLOSE MANUAL"), 1, 10) ? ui_page = 0;
+);
+
+// =========================================================================
+// MAIN @gfx FRAME
+// =========================================================================
+ui_lang = ui_lang >= 0.5 ? 1 : 0;
+ui_key = gfx_getchar();
+ui_key == 27 && ui_page == 3 ? ui_page = 0;
+
+ui_s = max(0.001, min(gfx_w / 1000, gfx_h / 700));
+ui_ox = (gfx_w - 1000 * ui_s) * 0.5;
+ui_oy = (gfx_h - 700 * ui_s) * 0.5;
+ui_mx = (mouse_x - ui_ox) / ui_s;
+ui_my = (mouse_y - ui_oy) / ui_s;
+ui_down = (mouse_cap & 1) != 0;
+ui_rd = (mouse_cap & 2) != 0;
+ui_click = ui_down && !ui_last;
+ui_rclick = ui_rd && !ui_lastR;
+ui_hover = 0;
+
+!ui_down && ui_active > 0 ? (
+  ui_active == 99 ? (ui_end(slider2 >= 0.5 ? 3 : 1); ui_end(4);) :
+  ui_active == 98 ? ui_end(6) :
+  ui_active == 97 ? ui_end(7) :
+                    ui_end(ui_active);
+  ui_active = 0;
+);
+
+// Exact original ORBIT deep cerulean-slate chassis (.045, .055, .075)
+ui_col(0.045, 0.055, 0.078, 1); gfx_rect(0, 0, gfx_w, gfx_h);
+
+// --- TOP HEADER BAR (y: 0..60) ---
+ui_col(0.088, 0.110, 0.148, 1); ui_box(0, 0, 1000, 60);
+ui_ac(0.45); ui_line(0, 60, 1000, 60);
+
+// Custom Twin-Satellite ORBIT Emblem + Wordmark
+ui_ac(0.95);  ui_dot(30, 29, 10.5, 0);
+ui_vio(0.55); ui_line(21, 35, 39, 23);
+ui_ac(1.0);   ui_dot(21, 35, 2.6, 1);
+ui_vio(1.0);  ui_dot(39, 23, 2.6, 1);
+ui_prl(0.95); ui_dot(30, 29, 2.2, 1);
+
+ui_ac(1.0);   ui_txt_b(49, 12, "ORBIT", 22);
+ui_vio(0.96); ui_txt_b(122, 19, "2.1", 11);
+ui_mut(0.90); ui_txt(50, 39, "STEREO DELAY  |  PARANOID AUDIO", 9);
+
+// Categorized 48-Preset Selector
+ui_btn(254, 14, 28, 32, "<", 0, 12) ? loadpreset(preset < 0 ? 47 : wrap(preset - 1, 48));
+ui_over_pre = ui_hit(284, 14, 224, 32);
+ui_well(284, 14, 224, 32);
+ui_over_pre ? (ui_ac(0.14); ui_box(285, 15, 222, 30););
+ui_ac(0.98); ui_txt(295, 23, ptitle(preset), 12);
+ui_ac(0.85); ui_tri(493, 27, 501, 27, 497, 33);
+ui_click && ui_over_pre ? (
+  gfx_x = ui_ox + 284 * ui_s; gfx_y = ui_oy + 48 * ui_s;
+  ui_pick = gfx_showmenu(">Original v2.0|Vocal Slap|Studio Quarter|Dotted Glass|Triplet Trails|Tape Memory|Dark Corridor|Ocean Bounce|Liminal Steps|Ducked Lead|Shoegaze Wall|Drum Room Echo|Aux Long Goodbye|Silk Slap|Dream Ping Pong|Midnight Tape|Cathedral Echo|Broken Tape Memory|<Quiet Aux Trails|>Stereo Motion|True Ping Left|True Ping Right|Mono to Wide|Soft Cross Stereo|Stereo Original|<Ping Slap|>Crystal|Crystal Eighth|Crystal Dotted|Crystal Triplet|Crystal Quarter|Crystal Half|<Crystal Aux|>Velvet|Velvet Eighth|Velvet Dotted|Velvet Triplet|Velvet Quarter|Velvet Half|<Velvet Aux|>Cassette|Cassette Eighth|Cassette Dotted|Cassette Triplet|Cassette Quarter|Cassette Half|<Cassette Aux|>Liminal|Liminal Eighth|Liminal Dotted|Liminal Triplet|Liminal Quarter|Liminal Half|<Liminal Aux");
+  ui_pick > 0 && ui_pick <= 48 ? loadpreset(ui_pick - 1);
+);
+ui_btn(510, 14, 28, 32, ">", 0, 12) ? loadpreset(preset < 0 ? 0 : wrap(preset + 1, 48));
+
+// Utility Bar + ES/EN + Manual ?
+ui_btn(550, 14, 64, 32, tr("MEM A","STORE A"), ui_cv, 10) ? ui_store();
+ui_btn(618, 14, 40, 32, "A/B", ui_cv, 10) ? ui_swap();
+ui_btn(662, 14, 52, 32, "UNDO", undoValid, 10) ? swapab();
+ui_btn(718, 14, 60, 32, tr("VARIAR","VARY"), 0, 10) ? ui_random();
+ui_btn(782, 14, 48, 32, "INIT", 0, 10) ? loadpreset(-1);
+
+ui_seg(842, 14, 34, 32, "ES", ui_lang == 0, 10, 0) ? ui_lang = 0;
+ui_seg(876, 14, 34, 32, "EN", ui_lang == 1, 10, 0) ? ui_lang = 1;
+ui_btn(920, 14, 60, 32, ui_page == 3 ? tr("VER","VIEW") : "? INFO", ui_page == 3, 10) ? (ui_page = (ui_page == 3) ? 0 : 3;);
+
+// =========================================================================
+// LEFT STAGE: TRAJECTORY FIELD + DUAL ANALYZER (x: 20..544, y: 72..570)
+// =========================================================================
+ui_panel(20, 72, 524, 498, 0.092, 0.114, 0.152);
+
+ui_ac(1); ui_txt_b(32, 83, ui_page == 3 ? tr("GUIA RAPIDA - ORBIT 2.1","ORBIT 2.1 QUICK GUIDE") : tr("TRAYECTORIA ESTEREO","STEREO TRAJECTORY"), 11);
+sprintf(#hdr_sr, "%.0f Hz  |  %.0f BPM", srate, tempo);
+ui_mut(0.92); ui_right(532, 84, #hdr_sr, 10);
+
+ui_page == 3 ? (
+  draw_manual_panel(30, 104, 504, 454);
+) : (
+  draw_trajectory_stage(30, 104, 504, 320);
+  draw_dual_scope(30, 434, 504, 124);
+);
+
+// =========================================================================
+// RIGHT CONSOLE: ALL-IN-ONE ECHO, TONE & MOTION DECK (x: 556..980, y: 72..570)
+// Every control visible simultaneously - zero tab hunting
+// =========================================================================
+ui_panel(556, 72, 424, 498, 0.102, 0.124, 0.166);
+
+ui_ac(1); ui_txt_b(568, 83, tr("MOTOR DE ECO Y MOVIMIENTO","ECHO & MOTION CONSOLE"), 11);
+ui_btn(864, 78, 106, 22, native ? tr("OCULTAR HOST","HIDE HOST") : tr("PARAMS HOST","HOST PARAMS"), native, 9) ? (
+  native = !native; slider_show(-1, native);
+);
+ui_col(0.18, 0.23, 0.31, 0.90); ui_line(564, 104, 972, 104);
+
+// --- TIMING & PING-PONG ROUTING STRIP (y: 110..172) ---
+// Row A: Sync toggle (slider2) + Division stepper/menu (slider3)
+ui_hit(566, 110, 152, 26) ? ui_hover = 2;
+ui_seg(566, 110, 76, 26, tr("LIBRE","FREE"), slider2 < 0.5, 10, 0) ? ui_once(2, 0);
+ui_seg(642, 110, 76, 26, "TEMPO", slider2 >= 0.5, 10, 0) ? ui_once(2, 1);
+
+ui_hit(728, 110, 242, 26) ? ui_hover = 3;
+ui_btn(728, 110, 28, 26, "<", 0, 11) ? ui_once(3, wrap(floor(slider3 + 0.5) - 1, 8));
+ui_over_div = ui_hit(758, 110, 182, 26);
+ui_well(758, 110, 182, 26);
+slider2 >= 0.5 ? (ui_ac(0.15); ui_box(759, 111, 180, 24););
+ui_over_div ? (ui_ac(0.12); ui_box(759, 111, 180, 24););
+slider2 >= 0.5 ? ui_prl(1) : ui_mut(0.88);
+sprintf(#div_str, "%s: %s", tr("DIV","DIV"), div_label(floor(slider3 + 0.5)));
+ui_center_mid(849, 123, #div_str, 10);
+ui_click && ui_over_div ? (
+  gfx_x = ui_ox + 758 * ui_s; gfx_y = ui_oy + 138 * ui_s;
+  ui_dpick = gfx_showmenu("1/16|1/8|1/4|1/2|1/1|1/8 dot|1/8 trip|1/4 dot");
+  ui_dpick > 0 ? ui_once(3, ui_dpick - 1);
+);
+ui_rclick && ui_over_div ? ui_once(3, def[2]);
+ui_btn(942, 110, 28, 26, ">", 0, 11) ? ui_once(3, wrap(floor(slider3 + 0.5) + 1, 8));
+
+// Row B: Ping Start 3-Way Selector (slider15)
+ui_hit(566, 142, 404, 26) ? ui_hover = 15;
+ui_seg(566, 142, 134, 26, tr("PING: IZQ 1RO","PING: LEFT 1ST"),  slider15 < 0.5, 9, 0) ? ui_once(15, 0);
+ui_seg(701, 142, 134, 26, tr("PING: DER 1RO","PING: RIGHT 1ST"), slider15 >= 0.5 && slider15 < 1.5, 9, 1) ? ui_once(15, 1);
+ui_seg(836, 142, 134, 26, tr("ESTEREO LEGACY","STEREO LEGACY"),  slider15 >= 1.5, 9, 0) ? ui_once(15, 2);
+
+// Section Dividers
+ui_col(0.18, 0.23, 0.32, 0.85);
+ui_line(566, 174, 970, 174);
+ui_line(566, 304, 970, 304);
+ui_line(566, 434, 970, 434);
+
+// --- ROW 1 (y: 176..302): CORE ECHO (3 Hero Dials: Time, Feedback, Cross) ---
+ui_col(0.15, 0.20, 0.28, 0.72);
+ui_line(700, 184, 700, 296);
+ui_line(836, 184, 836, 296);
+ui_dial(1, 564, 177, 136, 124, 0, 0, slider2 >= 0.5);
+ui_dial(4, 700, 177, 136, 124, 0, 0, 0);
+ui_dial(5, 836, 177, 136, 124, 0, 1, 0);
+
+// --- ROW 2 (y: 306..432): TONE, TAPE & DYNAMICS (4 Sleek Dials: HP, LP, Tape, Duck) ---
+ui_col(0.15, 0.20, 0.28, 0.72);
+ui_line(666, 314, 666, 426);
+ui_line(768, 314, 768, 426);
+ui_line(870, 314, 870, 426);
+ui_dial(6,  564, 308, 102, 120, 1, 0, 0);
+ui_dial(7,  666, 308, 102, 120, 1, 1, 0);
+ui_dial(11, 768, 308, 102, 120, 1, 1, 0);
+ui_dial(8,  870, 308, 102, 120, 1, 1, 0);
+
+// --- ROW 3 (y: 436..562): STEREO MOTION & SPACE (3 Hero Dials: Motion, Rate, Width) ---
+ui_col(0.15, 0.20, 0.28, 0.72);
+ui_line(700, 444, 700, 556);
+ui_line(836, 444, 836, 556);
+ui_dial(9,  564, 437, 136, 124, 0, 0, 0);
+ui_dial(10, 700, 437, 136, 124, 0, 0, 0);
+ui_dial(12, 836, 437, 136, 124, 0, 1, 0);
+
+// =========================================================================
+// PERSISTENT MASTER METER & MIX/OUTPUT STRIP (y: 582..652)
+// =========================================================================
+ui_panel(20, 582, 960, 70, 0.092, 0.114, 0.152);
+
+ui_meter_ph(34,  597, 162, tr("ENTRADA","INPUT"), meterIn,  0);
+ui_meter_ph(210, 597, 162, tr("EFECTO","WET"),    meterWet, 1);
+ui_meter_ph(386, 597, 162, tr("SALIDA","OUTPUT"), meterOut, 2);
+
+ui_col(0.18, 0.23, 0.31, 0.85); ui_line(568, 592, 568, 642);
+
+ui_fader(13, 588, 597, 180, 0);
+ui_fader(14, 786, 597, 180, 1);
+
+// =========================================================================
+// STATUS / HINT FOOTER (y: 660..688)
+// =========================================================================
+ui_col(0.084, 0.104, 0.140, 1); ui_box(20, 660, 960, 28);
+ui_col(0.18, 0.23, 0.31, 0.90); ui_border(20, 660, 960, 28);
+ui_ac(ui_hover > 0 ? 1.0 : 0.88);
+ui_txt(30, 668, hintstr(ui_hover), 10);
+
+ui_last = ui_down;
+ui_lastR = ui_rd;
